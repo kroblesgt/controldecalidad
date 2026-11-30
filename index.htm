@@ -1239,7 +1239,7 @@
         // Cuando se guarda una nota sobresaliente (por defecto 95 o más) de la semana actual o de las 3 anteriores,
         // se publica en el Muro de reconocimientos del Inicio de la intranet (otro proyecto de Firebase).
         // Solo se publica lo positivo: si una nota se corrige y baja del mínimo, el reconocimiento se retira.
-        // El mínimo y el encendido se controlan desde la intranet (configuracion/reconocimientos). No corre en modo prueba.
+        // El mínimo, las áreas del equipo y el encendido se controlan desde la intranet (configuracion/reconocimientos). No corre en modo prueba.
         // =========================================================
         const intranetDb = getFirestore(initializeApp({ apiKey: "AIzaSyBsFKRDAYoCjGlr-np2Cqtjb-SIOLznPzY", authDomain: "coberturast-ab44c.firebaseapp.com", projectId: "coberturast-ab44c" }, "IntranetST"));
         const Muro = {
@@ -1267,9 +1267,13 @@
                 try {
                     const c = await Muro.config(); if (c.activo === false) return;
                     const umbral = Number(c.umbral) || 95;
+                    // Solo las áreas del equipo elegidas en la intranet (vacío = todas). Sin importar mayúsculas ni tildes.
+                    const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                    const areas = (Array.isArray(c.areas) ? c.areas : []).map(norm).filter(Boolean);
                     const b = writeBatch(intranetDb); let pub = 0, ops = 0;
                     items.forEach(it => {
                         if (!it || !it.docId || !Muro.esReciente(it.anio, it.semana)) return;
+                        if (areas.length && !areas.includes(norm(it.area))) return;
                         const ref = doc(intranetDb, "reconocimientos", "cal_" + slug(it.docId));
                         const nota = isNumericNote(it.nota) ? Number(it.nota) : null;
                         if (nota !== null && nota >= umbral) {
