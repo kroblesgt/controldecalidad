@@ -5488,7 +5488,11 @@
                 r.flex = F; r.usadoIni = usado;
                 r.dIni = Math.floor((r.ini - p.c[0] - usado) / 60);
                 r.dFin = r.fin !== null ? Math.ceil((r.fin - (p.c[1] - (F - usado))) / 60) : null;
-                if (r.dIni > tol.entrada) r.flags.push({ k: 'tarde', t: `Entró ${Hor.min(r.dIni)} tarde`, m: r.dIni });
+                if (r.dIni > tol.entrada) {
+                    // Entró tarde pero se quedó al final al menos esos mismos minutos: lo repuso el mismo día
+                    if (r.dFin !== null && r.dFin >= r.dIni) r.repuso = r.dIni;
+                    else r.flags.push({ k: 'tarde', t: `Entró ${Hor.min(r.dIni)} tarde`, m: r.dIni });
+                }
                 // Entró antes para salir antes: los minutos que entró temprano compensan la salida anticipada
                 if (r.dFin !== null && r.dFin < 0 && r.dIni < 0) { r.compensa = Math.min(-r.dIni, -r.dFin); r.dFin += r.compensa; }
                 if (r.dFin !== null && r.dFin < -tol.salida) r.flags.push({ k: 'antes', t: `Salió ${Hor.min(-r.dFin)} antes${r.compensa ? ` (descontando ${Hor.min(r.compensa)} que entró temprano)` : ''}`, m: -r.dFin });
@@ -5562,9 +5566,9 @@
                 const tarde = e.flags.find(x => x.k === 'tarde'), antes = e.flags.find(x => x.k === 'antes');
                 const cls = tarde ? 'late' : e.dIni < 0 ? 'early' : 'ok';
                 const pausas = e.flags.filter(x => x.k === 'alm' || x.k === 'brk');
-                const tip = [cls === 'early' ? 'Entró temprano' : cls === 'ok' ? 'Entró a tiempo' : `Entró ${Hor.min(e.dIni)} tarde`, antes ? `Salió ${Hor.min(antes.m)} antes` : '', cierre ? `⚠ ${cierre.t}` : '', `Turno ${Hor.rng(p.c)}`, p.f ? `Con ${Hor.min(Math.round(p.f / 60))} flexible al inicio o al final${e.usadoIni ? ` (usó ${Hor.min(Math.round(e.usadoIni / 60))} al inicio)` : ''}` : '', ...reales, ...pausas.map(x => x.t), e.exacto ? '' : 'Hora estimada (sin archivo de conexiones ese día)'].filter(Boolean).join('\n');
+                const tip = [e.repuso ? `Entró ${Hor.min(e.repuso)} tarde y lo repuso el mismo día al salir a las ${fmtHora(e.fin)}` : cls === 'early' ? 'Entró temprano' : cls === 'ok' ? 'Entró a tiempo' : `Entró ${Hor.min(e.dIni)} tarde`, antes ? `Salió ${Hor.min(antes.m)} antes` : '', cierre ? `⚠ ${cierre.t}` : '', `Turno ${Hor.rng(p.c)}`, p.f ? `Con ${Hor.min(Math.round(p.f / 60))} flexible al inicio o al final${e.usadoIni ? ` (usó ${Hor.min(Math.round(e.usadoIni / 60))} al inicio)` : ''}` : '', ...reales, ...pausas.map(x => x.t), e.exacto ? '' : 'Hora estimada (sin archivo de conexiones ese día)'].filter(Boolean).join('\n');
                 // Solo se cuentan minutos de tardanza o de salida anticipada; entrar antes o salir después no suma minutos
-                const tIn = `${fmtHora(e.ini)} <b>${tarde ? '+' + e.dIni : '✓'}</b>${pausas.length ? '<i class="hor-dot"></i>' : ''}`;
+                const tIn = `${fmtHora(e.ini)} <b>${tarde ? '+' + e.dIni : e.repuso ? '↺' : '✓'}</b>${pausas.length ? '<i class="hor-dot"></i>' : ''}`;
                 // Salida: ⚠ si no cerró sesión (el logout quedó muy después de su hora y de su última llamada)
                 const tOut = hay(e.fin) ? `${fmtHora(e.fin)} <b>${antes ? '−' + antes.m : cierre ? '⚠' : '✓'}</b>` : '';
                 return par(cls, tIn, antes ? 'late' : cierre ? 'miss' : 'ok', tOut, tip);
