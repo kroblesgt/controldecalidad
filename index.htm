@@ -1234,6 +1234,57 @@
         // App secundaria: permite crear cuentas sin cerrar la sesión del administrador.
         const adminAuth = getAuth(initializeApp(firebaseConfig, "AdminApp"));
 
+        // =========================================================
+        // INTRANET ST · MURO DE RECONOCIMIENTOS
+        // Cuando se guarda una nota sobresaliente (por defecto 95 o más) de la semana actual o de las 3 anteriores,
+        // se publica en el Muro de reconocimientos del Inicio de la intranet (otro proyecto de Firebase).
+        // Solo se publica lo positivo: si una nota se corrige y baja del mínimo, el reconocimiento se retira.
+        // El mínimo y el encendido se controlan desde la intranet (configuracion/reconocimientos). No corre en modo prueba.
+        // =========================================================
+        const intranetDb = getFirestore(initializeApp({ apiKey: "AIzaSyBsFKRDAYoCjGlr-np2Cqtjb-SIOLznPzY", authDomain: "coberturast-ab44c.firebaseapp.com", projectId: "coberturast-ab44c" }, "IntranetST"));
+        const Muro = {
+            cfg: null,
+            config: async () => {
+                if (Muro.cfg && Date.now() - Muro.cfg._ts < 300000) return Muro.cfg;
+                let c = { activo: true, umbral: 95 };
+                try { const s = await getDoc(doc(intranetDb, "configuracion", "reconocimientos")); if (s.exists()) c = { ...c, ...s.data() }; } catch (e) { console.warn('Muro (config):', e); }
+                Muro.cfg = { ...c, _ts: Date.now() }; return Muro.cfg;
+            },
+            semanaISO: (d = new Date()) => {
+                const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+                const dia = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dia);
+                const ini = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+                return { anio: t.getUTCFullYear(), n: Math.ceil(((t - ini) / 86400000 + 1) / 7) };
+            },
+            esReciente: (anio, semana) => {
+                const hoy = Muro.semanaISO(), n = weekNum(semana);
+                const dif = (hoy.anio - Number(anio)) * 52 + (hoy.n - n);
+                return dif >= 0 && dif <= 3;
+            },
+            /** items: [{ docId, nombre, area, semana, anio, nota }] — publica o retira según la nota. */
+            publicar: async (items) => {
+                if (MODO_PRUEBA || !items || !items.length) return;
+                try {
+                    const c = await Muro.config(); if (c.activo === false) return;
+                    const umbral = Number(c.umbral) || 95;
+                    const b = writeBatch(intranetDb); let pub = 0, ops = 0;
+                    items.forEach(it => {
+                        if (!it || !it.docId || !Muro.esReciente(it.anio, it.semana)) return;
+                        const ref = doc(intranetDb, "reconocimientos", "cal_" + slug(it.docId));
+                        const nota = isNumericNote(it.nota) ? Number(it.nota) : null;
+                        if (nota !== null && nota >= umbral) {
+                            b.set(ref, { tipo: 'calidad', nombre: String(it.nombre || '').slice(0, 100), area: String(it.area || '').slice(0, 80), semana: String(it.semana), anio: Number(it.anio), nota, titulo: nota >= 100 ? 'Calidad perfecta' : 'Calidad sobresaliente', emoji: nota >= 100 ? '🏆' : '⭐', fecha: Date.now(), por: 'Control de Calidad' }, { merge: true });
+                            pub++;
+                        } else b.delete(ref);
+                        ops++;
+                    });
+                    if (!ops) return;
+                    await b.commit();
+                    if (pub) UI.showToast(`🏆 ${pub} reconocimiento${pub > 1 ? 's' : ''} publicado${pub > 1 ? 's' : ''} en el Muro de la intranet.`, 'success');
+                } catch (e) { console.warn('Muro de reconocimientos:', e); }
+            }
+        };
+
         // Logo de Grupo Distelsa (si no carga, se muestra el nombre en texto con los colores de marca)
         const BRAND_LOGO_URL = "https://grupodistelsa.hiringroom.com/data/accounts/grupodistelsa/microsite/4b85d09a2d01356cf9690862c4188fa9.png";
         document.querySelectorAll('img.brand-logo').forEach(img => {
@@ -1980,6 +2031,7 @@
                 const btn = $('btnSaveManual'); UI.setBusy(btn, true, 'Guardando...');
                 try {
                     await setDoc(doc(db, COL_NOTAS, docId), payload, { merge: true });
+                    Muro.publicar([{ docId, nombre, area, semana, anio, nota }]);
                     UI.closeModal('manualEntryModal');
                     UI.showToast(`Calificación de ${nombre} guardada con éxito.`, 'success');
                 } catch (e) { console.error(e); UI.showToast("Error al guardar la nota.", "error"); }
@@ -2753,6 +2805,7 @@
 
                 try {
                     await setDoc(doc(db, COL_NOTAS, State.currentDocId), { nota: nueva, area, historial_cambios: historial }, { merge: true });
+                    Muro.publicar([{ docId: State.currentDocId, nombre: data.id_asesor, area, semana: data.semana, anio: data.anio, nota: nueva }]);
                     UI.showToast("Nota editada correctamente.", "success");
                     setTimeout(() => Interactions.openFeedback(State.currentDocId), 400);
                 } catch (e) { console.error(e); UI.showToast("Fallo al editar la nota.", "error"); }
@@ -3012,6 +3065,8 @@
                     ops.push((b) => b.set(doc(db, COL_NOTAS, docId), data, { merge: true }));
                 });
                 if (ops.length) await commitInBatches(ops);
+                Muro.publicar(entries.filter(({ existing, payload }) => !(existing && String(existing.nota) === String(payload.nota)))
+                    .map(({ docId, payload }) => ({ docId, nombre: payload.id_asesor, area: payload.area, semana: payload.semana, anio: payload.anio, nota: payload.nota })));
                 return { nuevas, corregidas, iguales, nuevasPorSemana };
             },
 
