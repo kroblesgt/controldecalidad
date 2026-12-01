@@ -567,6 +567,7 @@
                     <div class="actions">
                         <button class="btn-action" id="btnIngresoManual" style="display: none;"><i class="fas fa-plus"></i> Registrar nota</button>
                         <button class="btn-action btn-primary" id="btnImportarPopup" style="display: none;"><i class="fas fa-file-arrow-up"></i> Subir Excel</button>
+                        <button class="btn-action" id="btnPublicarMuro" style="display: none;" title="Publica en el Muro de reconocimientos de la intranet las notas sobresalientes de las últimas 4 semanas"><i class="fas fa-trophy"></i> Publicar en el Muro</button>
                     </div>
                 </div>
 
@@ -1262,15 +1263,16 @@
                 return dif >= 0 && dif <= 3;
             },
             /** items: [{ docId, nombre, area, semana, anio, nota }] — publica o retira según la nota. */
-            publicar: async (items) => {
-                if (MODO_PRUEBA || !items || !items.length) return;
+            publicar: async (items, opciones = {}) => {
+                if (MODO_PRUEBA || !items || !items.length) return 0;
                 try {
-                    const c = await Muro.config(); if (c.activo === false) return;
+                    const c = await Muro.config(); if (c.activo === false) { if (opciones.avisar) UI.showToast('La publicación en el Muro está apagada desde la intranet (Ajustes › Muro de reconocimientos).', 'warning'); return 0; }
                     const umbral = Number(c.umbral) || 95;
                     // Solo las áreas del equipo elegidas en la intranet (vacío = todas). Sin importar mayúsculas ni tildes.
                     const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                     const areas = (Array.isArray(c.areas) ? c.areas : []).map(norm).filter(Boolean);
-                    const b = writeBatch(intranetDb); let pub = 0, ops = 0;
+                    const lotes = [writeBatch(intranetDb)]; let pub = 0, ops = 0;
+                    const b = { set: (...a) => { if (ops && ops % 450 === 0) lotes.push(writeBatch(intranetDb)); lotes[lotes.length - 1].set(...a); }, delete: (...a) => { if (ops && ops % 450 === 0) lotes.push(writeBatch(intranetDb)); lotes[lotes.length - 1].delete(...a); } };
                     items.forEach(it => {
                         if (!it || !it.docId || !Muro.esReciente(it.anio, it.semana)) return;
                         if (areas.length && !areas.includes(norm(it.area))) return;
@@ -1279,13 +1281,23 @@
                         if (nota !== null && nota >= umbral) {
                             b.set(ref, { tipo: 'calidad', nombre: String(it.nombre || '').slice(0, 100), area: String(it.area || '').slice(0, 80), semana: String(it.semana), anio: Number(it.anio), nota, titulo: nota >= 100 ? 'Calidad perfecta' : 'Calidad sobresaliente', emoji: nota >= 100 ? '🏆' : '⭐', fecha: Date.now(), por: 'Control de Calidad' }, { merge: true });
                             pub++;
-                        } else b.delete(ref);
+                        } else if (!opciones.soloPublicar) b.delete(ref); else return;
                         ops++;
                     });
-                    if (!ops) return;
-                    await b.commit();
+                    if (!ops) { if (opciones.avisar) UI.showToast(`No hay notas de ${umbral} o más en las últimas 4 semanas${areas.length ? ' de las áreas elegidas' : ''}.`, 'info'); return 0; }
+                    for (const l of lotes) await l.commit();
                     if (pub) UI.showToast(`🏆 ${pub} reconocimiento${pub > 1 ? 's' : ''} publicado${pub > 1 ? 's' : ''} en el Muro de la intranet.`, 'success');
-                } catch (e) { console.warn('Muro de reconocimientos:', e); }
+                    return pub;
+                } catch (e) { console.warn('Muro de reconocimientos:', e); if (opciones.avisar) UI.showToast('No se pudo publicar en el Muro: ' + (e.code === 'resource-exhausted' ? 'la intranet agotó su cuota diaria de Firebase; intenta después de las 2:00 a.m.' : e.message), 'error'); return 0; }
+            },
+            // Publica de una vez las notas sobresalientes ya guardadas (últimas 4 semanas).
+            publicarExistentes: async () => {
+                if (MODO_PRUEBA) return UI.showToast('No disponible en modo prueba.', 'warning');
+                const recientes = State.allRecords.filter(r => Muro.esReciente(r.anio, r.semana));
+                if (!confirm(`Se revisarán ${recientes.length} notas de las últimas 4 semanas y se publicarán en el Muro de la intranet las sobresalientes. ¿Continuar?`)) return;
+                const btn = $('btnPublicarMuro'); if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Publicando…'; }
+                await Muro.publicar(recientes.map(r => ({ docId: r.idDoc, nombre: r.id_asesor, area: r.area, semana: r.semana, anio: r.anio, nota: r.nota })), { soloPublicar: true, avisar: true });
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-trophy"></i> Publicar en el Muro'; }
             }
         };
 
@@ -1742,6 +1754,7 @@
                 const canUpload = UI.hasPerm('chk_subir_excel');
                 $('btnImportarPopup').style.display = canUpload ? 'flex' : 'none';
                 $('btnIngresoManual').style.display = canUpload ? 'flex' : 'none';
+                $('btnPublicarMuro').style.display = canUpload ? 'flex' : 'none';
                 $('btnExportar').style.display = UI.hasAnyPerm(['chk_ver_global', 'chk_ver_area', 'chk_ver_nps', 'chk_ver_firmas', 'chk_ver_productividad']) ? 'flex' : 'none';
                 $('btnExportUsers').style.display = UI.hasPerm('chk_exportar_usuarios') ? 'inline-flex' : 'none';
                 $('btnImportUsers').style.display = UI.hasPerm('chk_importar_usuarios') ? 'inline-flex' : 'none';
@@ -7044,6 +7057,7 @@
 
         $('btnExportar').addEventListener('click', App.exportToExcel);
         $('btnIngresoManual').addEventListener('click', App.openManualEntry);
+        $('btnPublicarMuro').addEventListener('click', () => Muro.publicarExistentes());
         $('btnSaveManual').addEventListener('click', App.saveManualEntry);
         $('btnImportarPopup').addEventListener('click', () => UI.openModal('importModal'));
         $('btnSelectFile').addEventListener('click', () => $('realFileInput').click());
