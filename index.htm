@@ -1353,6 +1353,28 @@
         const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         /** Serializa un valor como argumento JS seguro dentro de un atributo onclick. */
         const js = (v) => esc(JSON.stringify(v ?? ""));
+        /** Elige un Excel sin usar el cuadro «Abrir archivo» de Windows, que rechaza los archivos que están abiertos en Excel
+            («Este archivo está en uso»). Se elige la carpeta y luego el archivo dentro de la app; así no hace falta cerrar Excel. */
+        const pickExcelFile = async ({ startIn = 'documents', exts = ['.xlsx'] } = {}) => {
+            const dir = await window.showDirectoryPicker({ startIn, mode: 'read' });
+            const files = [];
+            for await (const h of dir.values()) if (h.kind === 'file' && !h.name.startsWith('~$') && exts.some(x => h.name.toLowerCase().endsWith(x))) files.push(h);
+            if (!files.length) throw new Error(`la carpeta "${dir.name}" no tiene archivos ${exts.join(', ')}. Elige la carpeta donde está el archivo.`);
+            files.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+            return new Promise((resolve, reject) => {
+                const ov = document.createElement('div');
+                ov.className = 'modal-overlay'; ov.style.display = 'flex'; ov.style.zIndex = '400';
+                ov.innerHTML = `<div class="modal-box fade-in" style="max-width:540px;margin:auto"><div class="modal-header"><h2>Elige el archivo</h2><button class="close-btn" data-x><i class="fas fa-times"></i></button></div>
+                    <div class="modal-body"><p style="margin:0 0 10px;font-size:.9rem;opacity:.8">Carpeta: <b>${esc(dir.name)}</b>. No hace falta cerrar el Excel.</p>
+                    <div style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto">${files.map((f, i) => `<button class="btn-action" data-i="${i}" style="justify-content:flex-start;text-align:left"><i class="fas fa-file-excel"></i> ${esc(f.name)}</button>`).join('')}</div></div></div>`;
+                const close = (v, err) => { ov.remove(); err ? reject(err) : resolve(v); };
+                ov.addEventListener('click', ev => {
+                    const b = ev.target.closest('[data-i]'); if (b) return close(files[+b.dataset.i]);
+                    if (ev.target === ov || ev.target.closest('[data-x]')) close(null, new DOMException('Cancelado', 'AbortError'));
+                });
+                document.body.appendChild(ov);
+            });
+        };
         const norm = (v) => String(v ?? "").trim().toUpperCase();
         const slug = (v) => String(v ?? "").replace(/[^a-zA-Z0-9]/g, '');
         const uniq = (arr) => [...new Set(arr)];
@@ -3332,7 +3354,7 @@
                     let handle = given;
                     const startIn = Sync.src?.handle || 'documents';
                     if (handle) { /* viene de arrastrar y soltar */ }
-                    else if (kind === 'file') [handle] = await window.showOpenFilePicker({ startIn: Sync.src?.handle || 'documents', types: [{ description: 'Excel o acceso directo', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'], 'application/vnd.ms-excel': ['.xls'], 'application/internet-shortcut': ['.url'] } }], excludeAcceptAllOption: true });
+                    else if (kind === 'file') handle = await pickExcelFile({ startIn: Sync.src?.handle || 'documents', exts: ['.xlsx', '.xls', '.url'] });
                     else handle = await window.showDirectoryPicker({ startIn, mode: 'read' });
                     // Un archivo arrastrado no siempre trae permiso persistente: se confirma aquí, con el gesto del usuario
                     if (given && (await handle.queryPermission({ mode: 'read' })) !== 'granted' && (await handle.requestPermission({ mode: 'read' })) !== 'granted') return;
@@ -4720,7 +4742,7 @@
                 if (!given && !ProdSync.localOk()) return alert("Para buscar en la PC abre la app en Google Chrome o Microsoft Edge.");
                 try {
                     let handle = given;
-                    if (!handle) [handle] = await window.showOpenFilePicker({ startIn: ConxSync.src?.handle || ProdSync.src?.handle || 'documents', types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+                    if (!handle) handle = await pickExcelFile({ startIn: ConxSync.src?.handle || ProdSync.src?.handle || 'documents' });
                     if (handle.kind !== 'file' || !/\.xlsx$/i.test(handle.name)) return alert(`"${handle.name}" no es un archivo de Excel (.xlsx).`);
                     if ((await handle.queryPermission({ mode: 'read' })) !== 'granted' && (await handle.requestPermission({ mode: 'read' })) !== 'granted') return;
                     ConxSync.src = { kind: 'file', handle, name: handle.name };
@@ -4960,7 +4982,7 @@
                 if (!given && !ProdSync.localOk()) return alert("Para buscar en la PC abre la app en Google Chrome o Microsoft Edge.");
                 try {
                     let handle = given;
-                    if (!handle) [handle] = await window.showOpenFilePicker({ startIn: HorSync.src?.handle || ProdSync.src?.handle || 'documents', types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+                    if (!handle) handle = await pickExcelFile({ startIn: HorSync.src?.handle || ProdSync.src?.handle || 'documents' });
                     if (handle.kind !== 'file' || !/\.xlsx$/i.test(handle.name)) return alert(`"${handle.name}" no es un archivo de Excel (.xlsx).`);
                     if ((await handle.queryPermission({ mode: 'read' })) !== 'granted' && (await handle.requestPermission({ mode: 'read' })) !== 'granted') return;
                     HorSync.src = { kind: 'file', handle, name: handle.name };
@@ -5980,7 +6002,7 @@
                     let handle = given;
                     const startIn = ProdSync.src?.handle || ProdSync._prev?.handle || 'documents';
                     if (!handle && kind === 'folder') handle = await window.showDirectoryPicker({ startIn, mode: 'read' });
-                    else if (!handle) [handle] = await window.showOpenFilePicker({ startIn, types: [{ description: 'Excel o acceso directo', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'], 'application/internet-shortcut': ['.url'] } }] });
+                    else if (!handle) handle = await pickExcelFile({ startIn, exts: ['.xlsx', '.url'] });
                     if (given && (await handle.queryPermission({ mode: 'read' })) !== 'granted' && (await handle.requestPermission({ mode: 'read' })) !== 'granted') return;
                     if (handle.kind === 'file' && /\.url$/i.test(handle.name)) {
                         const url = ((await (await handle.getFile()).text()).match(/^URL=(.+)$/m) || [])[1];
