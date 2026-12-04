@@ -294,6 +294,81 @@
         .hor-kpi b { font-size: 20px; color: var(--text-main); font-variant-numeric: tabular-nums; }
         .hor-kpi span { font-size: 12px; color: var(--text-muted); }
         .hor-kpi.ok b { color: #067647; } .hor-kpi.bad b { color: #B42318; }
+        /* Selectores interactivos (reemplazan las listas desplegables) */
+        .pk-src { display: none !important; }
+        .pk { display: inline-flex; align-items: stretch; gap: 4px; max-width: 100%; vertical-align: middle; }
+        .form-group .pk { display: flex; }
+        .pk-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: #E9EEF5; border-radius: 8px; max-width: 100%; }
+        .form-group .pk-seg { display: flex; }
+        .modal-body .form-group .pk-seg .pk-opt { flex: 1; }
+        .pk-opt { border: 0; background: transparent; padding: 6px 13px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s; }
+        .pk-opt:hover:not(:disabled):not(.on) { color: var(--text-main); background: rgba(255,255,255,.7); }
+        .pk-opt.on { background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(18,40,90,.14), 0 0 0 1px var(--primary-line); }
+        .pk-opt i { margin-right: 4px; font-size: 12px; }
+        .pk-opt:disabled { opacity: .5; cursor: default; }
+        .pk-cur { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s, box-shadow .15s, background .15s; }
+        .pk-cur > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pk-cur > i.fa-chevron-down { font-size: 10px; color: var(--text-muted); transition: transform .15s; }
+        .pk-cur:hover:not(:disabled) { border-color: var(--primary); }
+        .pk-cur[aria-expanded="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+        .pk-cur[aria-expanded="true"] > i.fa-chevron-down { transform: rotate(180deg); }
+        .pk-cur:disabled { cursor: default; background: var(--bg-body); color: var(--text-muted); }
+        .form-group .pk-cur { flex: 1; }
+        .modal-body .form-group .pk-cur { padding: 10px 12px; font-size: 14px; font-weight: 500; }
+        .pk-arrow { width: 32px; flex-shrink: 0; border: 1px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-sm); color: var(--primary); font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background .15s, border-color .15s; }
+        .pk-arrow:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary-line); }
+        .pk-arrow:disabled { color: var(--border-strong); cursor: default; }
+        .pk-status .pk-cur { padding: 4px 10px; border-radius: 999px; font-size: 12px; border-color: transparent; }
+        .pk-status .pk-cur:hover:not(:disabled) { border-color: currentColor; }
+        td .pk-cur { padding: 5px 9px; font-size: 12px; }
+        .pk-panel { position: fixed; z-index: 10050; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-xl); padding: 6px; display: flex; flex-direction: column; max-width: min(440px, calc(100vw - 16px)); animation: fadeIn .12s ease-out; }
+        .pk-search { position: relative; margin: 2px 2px 6px; flex-shrink: 0; }
+        .pk-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--text-muted); }
+        .pk-search input { width: 100%; padding: 8px 10px 8px 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13px; outline: none; }
+        .pk-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+        .pk-list { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+        .pk-list.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 5px; padding: 2px; }
+        .pk-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text-main); cursor: pointer; }
+        .pk-item[hidden], .pk-group[hidden] { display: none; }
+        .pk-item:hover, .pk-item:focus-visible { background: var(--primary-soft); outline: none; }
+        .pk-item.on { background: var(--primary); color: #fff; font-weight: 600; }
+        .pk-item i { font-size: 11px; }
+        .pk-item:disabled { color: var(--text-muted); opacity: .6; cursor: default; background: transparent; }
+        .pk-grid .pk-item { justify-content: center; text-align: center; border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+        .pk-grid .pk-item.on { border-color: var(--primary); }
+        .pk-grid .pk-item.pk-wide { grid-column: 1 / -1; justify-content: flex-start; text-align: left; border-style: dashed; }
+        .pk-group { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); padding: 8px 10px 4px; grid-column: 1 / -1; }
+        .pk-empty { padding: 12px; font-size: 12px; color: var(--text-muted); text-align: center; }
+        .pk-date { position: relative; }
+        .pk-date .pk-cal { gap: 8px; justify-content: flex-start; min-width: 190px; }
+        .pk-date .pk-cal > i { color: var(--primary); font-size: 13px; }
+        .pk-date input.pk-src-date { position: absolute; left: 36px; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; padding: 0 !important; border: 0; }
+        .pk-today { border: 1px solid var(--primary-line); background: var(--primary-soft); color: var(--primary); border-radius: var(--radius-sm); padding: 0 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .pk-today:hover { background: #D9E5F5; }
+        .pk-today:disabled { display: none; }
+        /* Datos del asesor */
+        .ase-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+        .ase-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+        .ase-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow-sm); transition: box-shadow .15s, border-color .15s; }
+        .ase-card:hover { border-color: var(--primary-line); box-shadow: var(--shadow-md); }
+        .ase-card header { display: flex; gap: 12px; align-items: center; }
+        .ase-av { width: 44px; height: 44px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; letter-spacing: .5px; }
+        .ase-name { font-weight: 700; font-size: 15px; line-height: 1.25; }
+        .ase-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+        .ase-hoy { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+        .ase-hoy span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); }
+        .ase-hoy b { font-size: 14px; font-variant-numeric: tabular-nums; }
+        .ase-hoy small { color: var(--text-muted); font-size: 12px; }
+        .ase-hoy.ok { background: #ECFDF3; border-color: #ABEFC6; } .ase-hoy.just { background: #F4F3FF; border-color: #D9D6FE; }
+        .ase-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+        .ase-dato { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+        .ase-dato > i { color: var(--primary); opacity: .75; font-size: 12px; margin-top: 3px; width: 14px; text-align: center; }
+        .ase-dato > div { min-width: 0; display: flex; flex-direction: column; }
+        .ase-dato span { font-size: 11px; color: var(--text-muted); }
+        .ase-dato b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+        .ase-dato small { font-size: 11.5px; color: var(--text-muted); }
+        .ase-dato:last-child { grid-column: 1 / -1; }
+        .ase-obs { font-size: 12px; color: #B54708; background: #FFFAEB; border-radius: var(--radius-sm); padding: 8px 10px; line-height: 1.45; }
         .hor-d { font-size: 11px; padding: 0 5px; border-radius: 6px; }
         .hor-d.ok { background: #ECFDF3; color: #067647; } .hor-d.early { background: #EFF8FF; color: #175CD3; } .hor-d.late { background: #FEF3F2; color: #B42318; }
         .hor-table td.hor-hoy, .hor-table th.hor-hoy { background: var(--primary-soft) !important; }
@@ -500,6 +575,7 @@
             <div class="nav-item" id="navNps" data-view="viewNps" style="display:none;" tabindex="0"><i class="fas fa-face-smile"></i> Satisfacción</div>
             <div class="nav-item" id="navProd" data-view="viewProd" style="display:none;" tabindex="0"><i class="fas fa-gauge-high"></i> Productividad</div>
             <div class="nav-item" id="navHor" data-view="viewHor" style="display:none;" tabindex="0"><i class="fas fa-user-clock"></i> Horarios</div>
+            <div class="nav-item" id="navAse" data-view="viewAse" style="display:none;" tabindex="0"><i class="fas fa-id-card"></i> Datos del asesor</div>
             <div class="nav-item" id="navBajas" data-view="viewBajas" style="display:none;" tabindex="0"><i class="fas fa-user-slash"></i> Asesores de baja <span class="nav-count" id="navBajasCount" style="display:none;"></span></div>
             <div class="nav-group" id="navGroupPersonal" style="display:none;">Personal</div>
             <div class="nav-item" id="navAgente" data-view="viewAgente" style="display:none;" tabindex="0"><i class="fas fa-user"></i> Mi desempeño <span class="nav-count new" id="navAgenteCount" style="display:none;"></span></div>
@@ -545,10 +621,10 @@
                     <i class="fas fa-search"></i>
                     <input type="text" id="searchInput" placeholder="Buscar asesor...">
                 </div>
-                <select class="filter-select" id="yearFilter"></select>
+                <select class="filter-select" id="yearFilter" data-pk-nav="asc"></select>
                 <select class="filter-select" id="areaFilter" style="display: none;"><option value="all">Todas mis Áreas</option></select>
                 <select class="filter-select" id="statusFilter"><option value="all">Todos los estados</option></select>
-                <select class="filter-select" id="weekFilter"><option value="all">Últimas 4 semanas</option></select>
+                <select class="filter-select" id="weekFilter" data-pk-nav="desc"><option value="all">Últimas 4 semanas</option></select>
                 <button class="btn-action" id="btnExportar" style="display: none;" title="Exportar a Excel los datos en pantalla">
                     <i class="fas fa-file-export"></i> Exportar
                 </button>
@@ -593,9 +669,9 @@
                 <div class="toolbar">
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <span style="font-size:13px; font-weight:600;">Comparar</span>
-                        <select id="compWk1" class="filter-select"><option value="auto">Semana anterior</option></select>
+                        <select id="compWk1" class="filter-select" data-pk-nav="desc"><option value="auto">Semana anterior</option></select>
                         <span style="font-size:13px; color:var(--text-muted);">contra</span>
-                        <select id="compWk2" class="filter-select"><option value="auto">Semana actual</option></select>
+                        <select id="compWk2" class="filter-select" data-pk-nav="desc"><option value="auto">Semana actual</option></select>
                     </div>
                 </div>
 
@@ -703,7 +779,7 @@
             <div id="viewHor" class="view-section">
                 <div class="prod-controls">
                     <div class="form-group"><label>Vista</label>
-                        <select id="horVista" class="filter-select"><option value="puntualidad">Puntualidad</option><option value="horario">Horario semanal</option><option value="datos">Datos de los asesores</option></select></div>
+                        <select id="horVista" class="filter-select"><option value="puntualidad">Puntualidad</option><option value="horario">Horario semanal</option></select></div>
                     <div class="form-group" id="horPeriodoBox"><label>Periodo</label>
                         <select id="horPeriodo" class="filter-select"><option value="dia">Día</option><option value="semana">Semana</option><option value="mes">Mes</option></select></div>
                     <div class="form-group" id="horFechaBox"><label id="horFechaLbl">Semana del</label><input type="date" id="horFecha" class="filter-select" style="padding:7px 10px;"></div>
@@ -712,16 +788,21 @@
                 <div id="horContent"></div>
             </div>
 
+            <!-- VISTA: DATOS DEL ASESOR -->
+            <div id="viewAse" class="view-section">
+                <div id="aseContent"></div>
+            </div>
+
             <!-- VISTA: PRODUCTIVIDAD -->
             <div id="viewProd" class="view-section">
                 <div class="prod-controls">
                     <div class="form-group"><label>Periodo</label>
                         <select id="prodPeriodo" class="filter-select"><option value="dia">Fecha</option><option value="semana">Semana</option><option value="mes">Mes</option><option value="anio">Año</option></select></div>
-                    <div class="form-group" id="prodValorBox"><label>&nbsp;</label><select id="prodValor" class="filter-select"></select></div>
+                    <div class="form-group" id="prodValorBox"><label>&nbsp;</label><select id="prodValor" class="filter-select" data-pk-nav="desc"></select></div>
                     <div class="form-group" id="prodFechaBox" style="display:none;"><label>&nbsp;</label><input type="date" id="prodFecha" class="filter-select" style="padding:7px 10px;"></div>
                     <div class="form-group"><label>Vista</label>
-                        <select id="prodVista" class="filter-select"><option value="tabla">Tabla del periodo</option><option value="comparativo">Comparativo entre semanas</option><option value="tendencia">Tendencia por semana</option></select></div>
-                    <div class="form-group" id="prodCompBox" style="display:none;"><label>Comparar con</label><select id="prodComp" class="filter-select"></select></div>
+                        <select id="prodVista" class="filter-select" data-pk="seg"><option value="tabla">Tabla del periodo</option><option value="comparativo">Comparativo entre semanas</option><option value="tendencia">Tendencia por semana</option></select></div>
+                    <div class="form-group" id="prodCompBox" style="display:none;"><label>Comparar con</label><select id="prodComp" class="filter-select" data-pk-nav="desc"></select></div>
                     <div class="form-group" id="prodCorteBox" style="display:none;"><label>&nbsp;</label><label style="display:flex; gap:6px; align-items:center; font-size:13px; padding-top:8px;"><input type="checkbox" id="prodCorte" checked> Mismo corte de días</label></div>
                     <div class="form-group" id="prodMetricaBox" style="display:none;"><label>Indicador</label><select id="prodMetrica" class="filter-select"></select></div>
                 </div>
@@ -1331,7 +1412,7 @@
         const ALL_PERMS = ['chk_ver_global', 'chk_ver_area', 'chk_ver_propio', 'chk_ver_nps', 'chk_ver_firmas', 'chk_subir_excel', 'chk_editar_notas', 'chk_cambiar_estado', 'chk_dar_baja', 'chk_reactivar_bajas', 'chk_ver_bajas', 'chk_ver_productividad', 'chk_add_feedback', 'chk_sync_resultados', 'chk_sync_productividad', 'chk_gestionar_sistema', 'chk_cfg_usuarios', 'chk_importar_usuarios', 'chk_exportar_usuarios', 'chk_cfg_roles', 'chk_cfg_areas', 'chk_cfg_estados', 'chk_cfg_escalas', 'chk_cfg_nps', 'chk_cfg_feedbacks'];
         const TEAM_PERMS = ['chk_ver_area', 'chk_ver_global', 'chk_ver_nps', 'chk_ver_firmas', 'chk_ver_bajas', 'chk_subir_excel', 'chk_cfg_usuarios'];
         /** Permiso requerido para abrir cada vista. */
-        const VIEW_PERM = { viewMatriz: 'chk_ver_area', viewGerencial: 'chk_ver_global', viewNps: 'chk_ver_nps', viewFirmas: 'chk_ver_firmas', viewBajas: 'chk_ver_bajas', viewProd: 'chk_ver_productividad', viewHor: 'chk_ver_productividad' };
+        const VIEW_PERM = { viewMatriz: 'chk_ver_area', viewGerencial: 'chk_ver_global', viewNps: 'chk_ver_nps', viewFirmas: 'chk_ver_firmas', viewBajas: 'chk_ver_bajas', viewProd: 'chk_ver_productividad', viewHor: 'chk_ver_productividad', viewAse: 'chk_ver_productividad' };
         const SETTINGS_TABS = [
             { id: 'tabUsuarios', perm: 'chk_cfg_usuarios' }, { id: 'tabEmpresas', perm: 'chk_cfg_areas' },
             { id: 'tabAreas', perm: 'chk_cfg_areas' }, { id: 'tabRoles', perm: 'chk_cfg_roles' },
@@ -1759,7 +1840,7 @@
         // =========================================================
         // APP
         // =========================================================
-        const VIEW_NAV = { viewMatriz: 'navMatriz', viewGerencial: 'navGerencial', viewNps: 'navNps', viewFirmas: 'navFirmas', viewBajas: 'navBajas', viewProd: 'navProd', viewHor: 'navHor', viewAgente: 'navAgente' };
+        const VIEW_NAV = { viewMatriz: 'navMatriz', viewGerencial: 'navGerencial', viewNps: 'navNps', viewFirmas: 'navFirmas', viewBajas: 'navBajas', viewProd: 'navProd', viewHor: 'navHor', viewAse: 'navAse', viewAgente: 'navAgente' };
         const VIEW_SUBTITLES = {
             viewMatriz: 'Notas por semana de cada asesor activo',
             viewGerencial: 'Resumen del equipo y comparación entre semanas',
@@ -1767,7 +1848,8 @@
             viewFirmas: 'Seguimiento de compromisos firmados',
             viewBajas: 'Historial de asesores inactivos o dados de baja',
             viewProd: 'Llamadas, TMO y tiempos por día, semana, mes o año',
-            viewHor: 'Puntualidad, horario semanal y datos de los asesores',
+            viewHor: 'Puntualidad y horario semanal',
+            viewAse: 'Contacto, usuario Neotel, extensión, ingreso y horario de hoy',
             viewAgente: 'Notas, feedback y compromisos'
         };
 
@@ -1797,6 +1879,7 @@
                 $('navBajas').style.display = UI.hasPerm('chk_ver_bajas') ? 'flex' : 'none';
                 $('navProd').style.display = UI.hasPerm('chk_ver_productividad') ? 'flex' : 'none';
                 $('navHor').style.display = UI.hasPerm('chk_ver_productividad') ? 'flex' : 'none';
+                $('navAse').style.display = UI.hasPerm('chk_ver_productividad') ? 'flex' : 'none';
                 $('navGroupPersonal').style.display = UI.hasPerm('chk_ver_propio') && Scope.hasTeamView() ? 'block' : 'none';
 
                 $('kpiPanel').style.display = Scope.hasTeamView() ? '' : 'none';
@@ -1829,6 +1912,7 @@
                     viewBajas: 'Asesores de baja',
                     viewProd: 'Productividad',
                     viewHor: 'Horarios',
+                    viewAse: 'Datos del asesor',
                     viewAgente: State.viewingAgentName === State.user.nombre ? 'Mi desempeño' : State.viewingAgentName
                 };
                 $('mainTitle').innerText = titles[viewId];
@@ -1836,10 +1920,10 @@
                 $('mainSubtitle').innerText = [areasTxt, VIEW_SUBTITLES[viewId]].filter(Boolean).join(' — ');
                 // Filtros que no aplican en cada vista
                 $('statusFilter').style.display = ['viewMatriz', 'viewGerencial'].includes(viewId) ? '' : 'none';
-                $('weekFilter').style.display = ['viewBajas', 'viewAgente', 'viewProd', 'viewHor'].includes(viewId) ? 'none' : '';
+                $('weekFilter').style.display = ['viewBajas', 'viewAgente', 'viewProd', 'viewHor', 'viewAse'].includes(viewId) ? 'none' : '';
                 document.querySelector('.search-box').style.display = viewId === 'viewAgente' ? 'none' : '';
                 if (viewId === 'viewProd') Prod.cache = { anio: null, docs: null, meses: {} };   // al entrar siempre se lee lo último
-                if (viewId === 'viewHor') Hor.meses = {};
+                if (viewId === 'viewHor' || viewId === 'viewAse') Hor.meses = {};
                 refreshActiveView();
             },
 
@@ -1970,6 +2054,7 @@
                 const active = document.querySelector('.view-section.active')?.id;
                 if (active === 'viewProd') return Prod.exportRows();
                 if (active === 'viewHor') return Hor.exportar();
+                if (active === 'viewAse') return Hor.exportarDatos();
                 const isBajas = active === 'viewBajas' && UI.hasPerm('chk_ver_bajas');
                 const base = State.records.filter(r => isBajas
                     ? isInactiveEstado(r.estado) && Filters.match(r, f, { week: false, status: false, activeOnly: false })
@@ -2715,7 +2800,7 @@
         const refreshActiveView = () => {
             if (!State.user.nombre) return;
             const active = document.querySelector('.view-section.active')?.id;
-            const map = { viewMatriz: Renders.drawMatrix, viewGerencial: Renders.drawManager, viewNps: Renders.drawNps, viewFirmas: Renders.drawFirmas, viewBajas: Renders.drawBajas, viewProd: Prod.draw, viewHor: Hor.draw, viewAgente: Renders.drawAgent };
+            const map = { viewMatriz: Renders.drawMatrix, viewGerencial: Renders.drawManager, viewNps: Renders.drawNps, viewFirmas: Renders.drawFirmas, viewBajas: Renders.drawBajas, viewProd: Prod.draw, viewHor: Hor.draw, viewAse: Hor.drawAse, viewAgente: Renders.drawAgent };
             Renders.updateNavCounts();
             map[active]?.();
         };
@@ -4333,10 +4418,10 @@
                         const ss = await loadShared();
                         let quickRe = null, quickIdx = null, lightRes = null;
                         const cellVal = (m) => !m ? undefined : /\bt="s"/.test(m[1]) ? ss[Number(m[2])] : /\bt="(str|e)"/.test(m[1]) ? XlsxStream.unesc(m[2]) : Number(m[2]);
-                        const cellReFor = (i) => new RegExp(`<c r="${XlsxStream.colLetters(i)}\\d+"([^>]*?)>(?:<f[^>]*>[\\s\\S]*?<\\/f>|<f[^>]*\\/>)?<v>([^<]*)<\\/v>`);
+                        const cellReFor = (i) => new RegExp(`<c r="${XlsxStream.colLetters(i)}\\d+"([^>]*?)>(?:<f\\b[^>]*\\/>|<f\\b[^>]*>[^<]*<\\/f>)?<v>([^<]*)<\\/v>`);
                         if (quick) {
                             quickIdx = new Set(); ss.forEach((v, i) => { if (quick.values.has(String(v).trim())) quickIdx.add(String(i)); });
-                            quickRe = new RegExp(`<c r="${XlsxStream.colLetters(quick.col)}\\d+"([^>]*?)>(?:<f[^>]*>[\\s\\S]*?<\\/f>|<f[^>]*\\/>)?<v>([^<]*)<\\/v>`);
+                            quickRe = new RegExp(`<c r="${XlsxStream.colLetters(quick.col)}\\d+"([^>]*?)>(?:<f\\b[^>]*\\/>|<f\\b[^>]*>[^<]*<\\/f>)?<v>([^<]*)<\\/v>`);
                         }
                         const cellRe = /<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
                         const parseRow = (xml) => {
@@ -4722,7 +4807,7 @@
         // =========================================================
         const ConxSync = {
             KEY: MODO_PRUEBA ? 'fuente_conexiones_prueba' : 'fuente_conexiones',
-            CACHE: MODO_PRUEBA ? 'conx_datos_prueba_v2' : 'conx_datos_v2',   // v2: incluye la hora de la última llamada
+            CACHE: MODO_PRUEBA ? 'conx_datos_prueba_v3' : 'conx_datos_v3',   // v3: lector corregido y acumulativo (v2 incluyó la hora de la última llamada)
             SHEET_C: 'Base Conexiones', SHEET_L: 'Base- llamadas',
             src: null, needsPermission: false, lastResult: '',
 
@@ -4828,8 +4913,11 @@
                         if (!force && cache?.version === version) return { datos: cache.datos, changed: false };
                     }
                     const t0 = Date.now();
-                    const { datos, dias, llamadas } = await ConxSync.parse(file);
-                    await Idb.set(ConxSync.CACHE, { version, datos, fecha: new Date().toISOString() }).catch(() => {});
+                    const leido = await ConxSync.parse(file), { dias, llamadas } = leido;
+                    // Acumulativo: lo del archivo nuevo reemplaza; los días que ya no vienen en el archivo se conservan
+                    const nombre = s.name || s.url || '';
+                    const datos = cache?.nombre === nombre ? { ...(cache.datos || {}), ...leido.datos } : leido.datos;
+                    await Idb.set(ConxSync.CACHE, { version, nombre, datos, fecha: new Date().toISOString() }).catch(() => {});
                     s.lastRead = new Date().toISOString(); await ConxSync.save().catch(() => {});
                     ConxSync.lastResult = `${dias} día(s)-asesor con ingreso y salida; ${llamadas} llamada(s) gestionadas; leído en ${Math.round((Date.now() - t0) / 1000)} s.`;
                     return { datos, changed: cache?.version !== version };
@@ -5211,6 +5299,10 @@
                     const leido = await HorSync.parse(file);
                     const asesores = HorSync.emparejar(leido.lista).sort((a, b) => a.nombre.localeCompare(b.nombre));
                     const prev = HorSync.cfg() || {};
+                    // Lectura vacía o muy incompleta (archivo guardándose o con otra estructura): no se reemplaza lo guardado
+                    const nPrev = (prev.asesores || []).length;
+                    if (nPrev && (!asesores.length || (asesores.length < nPrev * 0.6 && !(force && confirm(`El Excel de horarios trajo ${asesores.length} asesor(es) y antes había ${nPrev}.\n\n¿Guardar de todos modos? Los que falten dejarán de verse en Horarios.`)))))
+                        throw new Error(`el Excel trajo ${asesores.length} asesor(es) y antes había ${nPrev}; no se guardó nada para no perder los horarios. Revisa que el archivo esté completo y vuelve a sincronizar.`);
                     const hoy = new Date().toLocaleDateString('en-CA');
                     const vigente = leido.vigente || prev.vigente || hoy;
                     const sem = {};
@@ -5225,6 +5317,7 @@
                         State.prodCfg = { ...(State.prodCfg || {}), [HOR_FIELD]: data };
                         if (prev.asesores) UI.showToast(`Horarios actualizados desde "${s.name}" (${asesores.length} asesores, vigente desde ${vigente.split('-').reverse().join('/')}).`, 'success', 7000);
                         if (document.querySelector('#viewHor.active')) Hor.draw();
+                        if (document.querySelector('#viewAse.active')) Hor.drawAse();
                     }
                     s.seen = version; s.lastRead = new Date().toISOString(); await HorSync.save().catch(() => {});
                     const conObs = asesores.filter(a => a.obs.length).length;
@@ -5674,11 +5767,12 @@
                 if (!ui.fecha) ui.fecha = Hor.hoy();
                 if (!ui.mes) ui.mes = ui.fecha.slice(0, 7);
                 const team = Scope.hasTeamView();
+                if (ui.vista !== 'horario') ui.vista = 'puntualidad';   // los datos del asesor ahora tienen su propio módulo
                 $('horVista').value = ui.vista; $('horPeriodo').value = ui.periodo;
                 $('horPeriodoBox').style.display = ui.vista === 'puntualidad' ? '' : 'none';
-                $('horFechaBox').style.display = ui.vista === 'datos' || (ui.vista === 'puntualidad' && ui.periodo === 'mes') ? 'none' : '';
-                $('horFechaLbl').textContent = ui.vista === 'horario' ? 'Fecha' : ui.periodo === 'dia' ? 'Fecha' : 'Semana del';
-                $('horFecha').value = ui.fecha;
+                $('horFechaBox').style.display = ui.vista === 'puntualidad' && ui.periodo === 'mes' ? 'none' : '';
+                $('horFechaLbl').textContent = ui.vista === 'horario' || ui.periodo === 'semana' ? 'Semana' : 'Día';
+                $('horFecha').value = ui.fecha; $('horFecha')._pkRender?.();
                 $('horMesBox').style.display = ui.vista === 'puntualidad' && ui.periodo === 'mes' ? '' : 'none';
                 $('horMes').value = ui.mes;
                 const cfg = HorSync.cfg();
@@ -5688,7 +5782,6 @@
                         : `<div class="callout">Todavía no hay horarios cargados. Pide a tu líder que los cargue.</div>`;
                     return;
                 }
-                if (ui.vista === 'datos') return Hor.drawDatos(box);
                 if (ui.vista === 'horario') return Hor.drawHorario(box);
                 box.innerHTML = '<p class="hint" style="padding:30px; text-align:center;">Cargando puntualidad…</p>';
                 try {
@@ -5805,24 +5898,79 @@
                 const y = Math.floor(m / 12); m %= 12;
                 return [y ? `${y} año${y > 1 ? 's' : ''}` : '', m ? `${m} mes${m > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' y ') || 'menos de un mes';
             },
+            /** Módulo "Datos del asesor": tarjetas (o tabla) con contacto, usuario Neotel, extensión, ingreso y horario de hoy. */
+            drawAse: () => {
+                const box = $('aseContent'); if (!box) return;
+                if (!HorSync.cfg()?.asesores?.length) {
+                    box.innerHTML = HorSync.allowed()
+                        ? `<div class="callout warn"><strong>Todavía no hay datos cargados.</strong> Vincula el Excel de horarios y datos de los asesores.<div style="margin-top:10px;"><button class="btn-action btn-primary" onclick="document.getElementById('btnSettings').click(); App.switchSettingsTab('tabHorarios')"><i class="fas fa-link"></i> Vincular Excel de horarios</button></div></div>`
+                        : `<div class="callout">Todavía no hay datos cargados. Pide a tu líder que los cargue.</div>`;
+                    return;
+                }
+                Hor.drawDatos(box);
+            },
             drawDatos: (box) => {
-                const lista = Hor.lista(), hoy = Hor.hoy();
-                box.innerHTML = `
+                const lista = Hor.lista(), hoy = Hor.hoy(), team = Scope.hasTeamView();
+                const modo = team ? (Hor.ui.aseModo || 'tarjetas') : 'tarjetas';
+                const iniciales = (n) => String(n || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+                const hoyTxt = (a) => {
+                    const p = a.codigo ? Hor.prog(a.codigo, hoy) : a.semana?.[Hor.diaSem(hoy)];
+                    if (!p) return { t: '—', c: 'off' };
+                    if (!p.c) return { t: p.ct || 'Descanso', c: p.aus ? 'just' : 'off' };
+                    return { t: Hor.rng(p.c), sub: p.lt ? `Almuerzo ${p.lt}` : '', c: 'ok' };
+                };
+                const ingreso = (a) => a.ingreso ? a.ingreso.split('-').reverse().join('/') : '';
+                const activo = (a) => /activo/i.test(a.estado || '') && !/inactivo/i.test(a.estado || '');
+                const cab = `<div class="ase-bar">
+                        <div><h3 style="font-size:15px;">${team ? 'Datos de los asesores' : 'Mis datos'}</h3><span class="hint" style="margin:0;">${lista.length} asesor(es) · actualizado ${esc(HorSync.cfg()?.actualizado ? new Date(HorSync.cfg().actualizado).toLocaleDateString('es-GT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')}</span></div>
+                        ${team ? `<div class="pk-seg" role="tablist" aria-label="Forma de ver">${[['tarjetas', 'fa-grip', 'Tarjetas'], ['tabla', 'fa-table-list', 'Tabla']].map(([v, i, l]) => `<button type="button" role="tab" class="pk-opt ${modo === v ? 'on' : ''}" aria-selected="${modo === v}" onclick="Hor.ui.aseModo='${v}'; Hor.drawAse();"><i class="fas ${i}"></i> ${l}</button>`).join('')}</div>` : ''}
+                    </div>`;
+                if (!lista.length) { box.innerHTML = cab + `<div class="callout">Sin asesores que coincidan con la búsqueda.</div>`; return; }
+                if (modo === 'tabla') {
+                    box.innerHTML = cab + `
                     <div class="table-card">
-                        <div class="table-card-head" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;"><h3>Datos de los asesores</h3><span class="hint" style="margin:0 0 0 auto;">${lista.length} asesor(es) · actualizado ${esc(HorSync.cfg()?.actualizado ? new Date(HorSync.cfg().actualizado).toLocaleString('es-GT') : '—')}</span></div>
                         <div class="table-scroll prod-scroll">
                             <table class="prod-table hor-table">
                                 <thead><tr><th>Asesor</th><th>Empresa</th><th>Estado</th><th>Neotel</th><th>Extensión</th><th>Correo</th><th>Ingreso</th><th>Antigüedad</th><th>Hoy</th></tr></thead>
-                                <tbody>${lista.map(a => { const p = a.codigo ? Hor.prog(a.codigo, hoy) : a.semana?.[Hor.diaSem(hoy)]; return `<tr>
-                                    <td class="prod-agent"><div style="font-weight:600;">${esc(a.nombre)}</div>${(a.obs || []).length && Scope.hasTeamView() ? `<div style="font-size:11px; color:#B54708;" title="${esc(a.obs.join('\n'))}"><i class="fas fa-triangle-exclamation"></i> ${esc(a.obs[0])}</div>` : ''}</td>
-                                    <td>${esc(a.empresa || '—')}</td><td><span class="hor-chip ${/activo/i.test(a.estado) ? 'ok' : 'off'}">${esc(a.estado || '—')}</span></td>
-                                    <td>${esc(a.codigo || '—')}</td><td>${esc(a.extension || '—')}</td>
+                                <tbody>${lista.map(a => { const h = hoyTxt(a); return `<tr>
+                                    <td class="prod-agent"><div style="font-weight:600;">${esc(a.nombre)}</div>${(a.obs || []).length ? `<div style="font-size:11px; color:#B54708;" title="${esc(a.obs.join('\n'))}"><i class="fas fa-triangle-exclamation"></i> ${a.obs.length} observación(es)</div>` : ''}</td>
+                                    <td>${esc(a.empresa || '—')}</td><td><span class="hor-chip ${activo(a) ? 'ok' : 'off'}">${esc(a.estado || '—')}</span></td>
+                                    <td>${esc(a.codigo || '—')}${a.usuarioNeotel ? `<div class="hint" style="margin:0;">${esc(a.usuarioNeotel)}</div>` : ''}</td><td>${esc(a.extension || '—')}</td>
                                     <td>${a.correo ? `<a href="mailto:${esc(a.correo)}">${esc(a.correo)}</a>` : '—'}</td>
-                                    <td>${a.ingreso ? esc(a.ingreso.split('-').reverse().join('/')) : '—'}</td><td>${esc(Hor.antig(a.ingreso) || '—')}</td>
-                                    <td>${!p ? '—' : !p.c ? esc(p.ct || 'Descanso') : `${esc(Hor.rng(p.c))}${p.lt ? `<div class="hint" style="margin:0;">Almuerzo ${esc(p.lt)}</div>` : ''}`}</td></tr>`; }).join('') || UI.emptyRow(9, 'Sin asesores.')}</tbody>
+                                    <td>${esc(ingreso(a) || '—')}</td><td>${esc(Hor.antig(a.ingreso) || '—')}</td>
+                                    <td>${esc(h.t)}${h.sub ? `<div class="hint" style="margin:0;">${esc(h.sub)}</div>` : ''}</td></tr>`; }).join('')}</tbody>
                             </table>
                         </div>
                     </div>`;
+                    return;
+                }
+                const dato = (ic, lbl, val, extra = '') => `<div class="ase-dato"><i class="fas ${ic}"></i><div><span>${lbl}</span><b>${val}</b>${extra}</div></div>`;
+                box.innerHTML = cab + `<div class="ase-grid">${lista.map(a => { const h = hoyTxt(a); return `
+                    <article class="ase-card">
+                        <header>
+                            <div class="ase-av">${esc(iniciales(a.nombre))}</div>
+                            <div style="min-width:0;"><div class="ase-name">${esc(a.nombre)}</div>
+                                <div class="ase-tags">${a.empresa ? `<span class="hor-chip off">${esc(a.empresa)}</span>` : ''}${a.estado ? `<span class="hor-chip ${activo(a) ? 'ok' : 'off'}">${esc(a.estado)}</span>` : ''}</div></div>
+                        </header>
+                        <div class="ase-hoy ${h.c}"><span>Hoy</span><b>${esc(h.t)}</b>${h.sub ? `<small>${esc(h.sub)}</small>` : ''}</div>
+                        <div class="ase-datos">
+                            ${dato('fa-headset', 'Usuario Neotel', esc(a.codigo || '—'), a.usuarioNeotel ? `<small>${esc(a.usuarioNeotel)}</small>` : '')}
+                            ${dato('fa-phone', 'Extensión', esc(a.extension || '—'))}
+                            ${dato('fa-calendar-check', 'Ingreso', esc(ingreso(a) || '—'), a.ingreso ? `<small>${esc(Hor.antig(a.ingreso))}</small>` : '')}
+                            ${dato('fa-envelope', 'Correo', a.correo ? `<a href="mailto:${esc(a.correo)}">${esc(a.correo)}</a>` : '—')}
+                        </div>
+                        ${team && (a.obs || []).length ? `<div class="ase-obs"><i class="fas fa-triangle-exclamation"></i> ${a.obs.map(esc).join('<br>')}</div>` : ''}
+                    </article>`; }).join('')}</div>`;
+            },
+            exportarDatos: () => {
+                const rows = Hor.lista().map(a => {
+                    const p = a.codigo ? Hor.prog(a.codigo, Hor.hoy()) : null;
+                    return { Asesor: a.nombre, Empresa: a.empresa || '', Estado: a.estado || '', 'Código Neotel': a.codigo || '', 'Usuario Neotel': a.usuarioNeotel || '', 'Extensión': a.extension || '', Correo: a.correo || '',
+                        Ingreso: a.ingreso ? a.ingreso.split('-').reverse().join('/') : '', 'Antigüedad': Hor.antig(a.ingreso) || '', Hoy: !p ? '' : !p.c ? (p.ct || 'Descanso') : Hor.rng(p.c) };
+                });
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Asesores");
+                XLSX.writeFile(wb, `Datos_asesores_${Hor.hoy()}.xlsx`);
             },
             exportar: () => {
                 const ex = Hor.lastExport;
@@ -6118,6 +6266,8 @@
                 ProdSync.busy = true; ProdSync.progress = 'Revisando…'; ProdSync.renderStatus(); ProdSync.renderSettings();
                 let ok = false;
                 try {
+                    // Lector corregido (v52: celdas con fórmula compartida en las filas por hora): se vuelve a leer una vez aunque el archivo no haya cambiado
+                    if (ProdSync.src.lector !== 52) force = true;
                     // Archivo de conexiones (opcional): hora exacta de ingreso/salida y llamadas gestionadas
                     const cx = await ConxSync.load(false);
                     let got = await ProdSync.resolve(force);
@@ -6149,7 +6299,8 @@
                         const hm = /^(\d{1,2}):(\d{2})/.exec(String(rango ?? '').trim());
                         if (!hm) return;
                         // Respaldo con las columnas originales de Neotel por si las columnas calculadas vienen vacías en las filas por hora
-                        const codigo = String(v[0] ?? '').trim() || (String(v[4] ?? '').match(/^\s*(\d+)/) || [])[1] || '';
+                        const c0 = String(v[0] ?? '').trim();
+                        const codigo = (/^\d+$/.test(c0) ? c0 : '') || (String(v[4] ?? '').match(/^\s*(\d+)/) || [])[1] || '';
                         if (!byCode.has(codigo)) return;
                         let fecha = serialToIso(v[1]);
                         if (!fecha) { const t = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v[5] ?? '')); if (t) fecha = `${t[3]}-${t[2].padStart(2, '0')}-${t[1].padStart(2, '0')}`; else if (typeof v[5] === 'number') fecha = serialToIso(v[5]); }
@@ -6239,6 +6390,49 @@
                         [dia, p.semanas[info.wk], p.meses[info.mm], p.total].forEach(b => { if (b) Object.entries(add).forEach(([f, v]) => b[f] += v); });
                     }
 
+                    // Lectura incompleta (el archivo se estaba guardando o sincronizando): no se guarda nada
+                    const diasAsesor = [...per.values()].reduce((n, p) => n + Object.values(p.dias).reduce((m, dm) => m + Object.keys(dm).length, 0), 0);
+                    const antes = ProdSync.src.lectura;
+                    if (antes && antes.anio === anio && antes.diasAsesor > 50 && diasAsesor < antes.diasAsesor * 0.9) {
+                        const msg = `La lectura trajo ${diasAsesor} día(s)-asesor y la anterior ${antes.diasAsesor}. Puede que el archivo esté incompleto o se esté guardando.`;
+                        if (!rewrite || !confirm(`${msg}\n\n¿Guardar de todos modos? Lo que falte se borrará de la app.`)) {
+                            ok = true; ProdSync.lastCheck = new Date(); ProdSync.lastResult = `${msg} No se guardó nada; se volverá a intentar en la siguiente actualización.`;
+                            UI.showToast(ProdSync.lastResult, 'warning', 9000);
+                            return;
+                        }
+                    }
+                    // Lo ya guardado no se pierde: si un día viene sin hora exacta (archivo de conexiones sin leer o sin ese día),
+                    // se conservan la hora exacta de ingreso y salida, almuerzo, break, última llamada y llamadas gestionadas que ya estaban en Firebase.
+                    let nConservados = 0;
+                    {
+                        const EXACTOS = ['a_ini', 'n_ini', 'a_fin', 'n_fin', 'a_almIni', 'n_almIni', 'a_brkIni', 'n_brkIni', 'a_ultLlam', 'n_ultLlam', 'nx', 'llamG'];
+                        const pedir = [];
+                        for (const [codigo, p] of per) for (const [mm, dm] of Object.entries(p.dias)) if (Object.values(dm).some(b => !b.nx)) pedir.push([codigo, mm]);
+                        if (pedir.length) { ProdSync.progress = 'Revisando lo ya guardado…'; ProdSync.renderStatus(); }
+                        for (let i = 0; i < pedir.length; i += 25) {
+                            const lote = pedir.slice(i, i + 25);
+                            const snaps = await Promise.all(lote.map(([c, mm]) => getDoc(doc(db, COL_PROD, `${c}_${anio}_${mm}`)).catch(() => null)));
+                            snaps.forEach((sn, j) => {
+                                if (!sn?.exists()) return;
+                                const [c, mm] = lote[j], dm = per.get(c).dias[mm], viejo = sn.data()?.dias || {};
+                                for (const [f, b] of Object.entries(dm)) {
+                                    const o = viejo[f];
+                                    if (b.nx || !o?.nx) continue;
+                                    EXACTOS.forEach(k => { b[k] = Number(o[k] || 0); });
+                                    nConservados++;
+                                }
+                            });
+                        }
+                        // Semanas, meses y año se vuelven a sumar desde los días
+                        if (nConservados) for (const p of per.values()) {
+                            p.total = prodEmpty(); p.semanas = {}; p.meses = {};
+                            for (const [mm, dm] of Object.entries(p.dias)) for (const [f, b] of Object.entries(dm)) {
+                                prodAdd(p.total, b); prodAdd(p.meses[mm] || (p.meses[mm] = prodEmpty()), b);
+                                const wk = p.wk[f]; if (wk) prodAdd(p.semanas[wk] || (p.semanas[wk] = prodEmpty()), b);
+                            }
+                        }
+                    }
+
                     // Documentos a escribir (solo si cambiaron)
                     ProdSync.progress = 'Guardando…'; ProdSync.renderStatus();
                     let cache = {};
@@ -6313,13 +6507,15 @@
                         .sort((a, b) => b[1].dias - a[1].dias)
                         .map(([codigo, v]) => { const s = ProdSync.suggest(v.nombreNeotel, usados); if (s) usados.add(s.nombre); return { codigo, nombreNeotel: v.nombreNeotel, dias: v.dias, sugerido: s?.nombre || '' }; });
                     ProdSync.src.colasVistas = [...colas].sort();
+                    ProdSync.src.lectura = { anio, diasAsesor, fecha: new Date().toISOString() }; ProdSync.src.lector = 52;
                     ProdSync.src.seen = got.version; ProdSync.src.archivoUsado = got.name;
                     await ProdSync.save();
                     ProdSync.lastCheck = new Date();
                     const seg = Math.round((Date.now() - t0) / 1000);
                     ProdSync.lastResult = `${per.size} asesor(es) vinculados con datos en ${anio}; ${ops.length} registro(s) actualizados en ${seg} s. Guardados en Firebase: ${enFirebase} asesor(es).` +
                         (ProdSync.src.pendientes.length ? ` ${ProdSync.src.pendientes.length} asesor(es) de "${colaSug}" sin vincular.` : '') +
-                        (cx ? ` Conexiones: ${nExactos} día(s) con ingreso y salida exactos y ${nGest} llamada(s) gestionadas.` : '');
+                        (cx ? ` Conexiones: ${nExactos} día(s) con ingreso y salida exactos y ${nGest} llamada(s) gestionadas.` : '') +
+                        (nConservados ? ` Se conservaron ${nConservados} día(s) con hora exacta que ya estaban guardados.` : '');
                     if (ops.length) { UI.showToast(`Productividad sincronizada. ${ProdSync.lastResult}`, 'success', 9000); Prod.invalidate(); }
                     else if (ProdSync.src.pendientes.length && !per.size) UI.showToast(`Vincula los asesores con su código Neotel en Ajustes › Productividad para empezar a cargar.`, 'warning', 9000);
                     ok = true;
@@ -7055,6 +7251,182 @@
         };
 
         // =========================================================
+        // SELECTORES INTERACTIVOS (en lugar de listas desplegables)
+        // Pocas opciones: botones (se ve todo y se elige con un clic). Muchas opciones: un botón con flechas ‹ ›
+        // para moverse y un panel con las opciones a la vista y búsqueda. Las fechas se mueven con flechas y "Hoy".
+        // El <select> o <input> original queda oculto y sigue mandando: su value y su evento change no cambian.
+        // =========================================================
+        const Pick = {
+            SPECIAL: new Set(['all', 'year', 'auto', '']),
+            open: null,
+            opts: (sel) => [...sel.querySelectorAll('option')].filter(o => !o.hidden),
+            label: (o) => String(o?.label || o?.textContent || '').trim(),
+            sinTilde: (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(),
+            modo: (sel) => {
+                const f = sel.dataset.pk; if (f === 'seg' || f === 'pop') return f;
+                if (sel.closest('td') || sel.querySelector('optgroup') || sel.dataset.pkNav) return 'pop';
+                const os = Pick.opts(sel).filter(o => !(o.disabled && !o.value));
+                const largo = os.reduce((n, o) => n + Pick.label(o).length, 0);
+                return os.length >= 2 && os.length <= 4 && largo <= 46 ? 'seg' : 'pop';
+            },
+            /** Elegir un valor: igual que si se eligiera en la lista (dispara change). */
+            set: (sel, v) => {
+                Pick.close();
+                if (sel.disabled || sel.value === v) return;
+                sel.value = v;
+                sel.dispatchEvent(new Event('input', { bubbles: true }));
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+            },
+            /** Cuando el código cambia value/selectedIndex se vuelve a dibujar. */
+            vigilar: (el, proto, props, fn) => props.forEach(k => {
+                const d = Object.getOwnPropertyDescriptor(proto, k);
+                Object.defineProperty(el, k, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); fn(); } });
+            }),
+            enhance: (sel) => {
+                if (sel.dataset.pkDone || sel.hasAttribute('data-native') || sel.multiple) return;
+                sel.dataset.pkDone = '1';
+                const box = document.createElement('div');
+                sel.after(box); sel._pk = box; sel.classList.add('pk-src');
+                Pick.vigilar(sel, HTMLSelectElement.prototype, ['value', 'selectedIndex'], () => Pick.render(sel));
+                sel.addEventListener('change', () => Pick.render(sel));
+                new MutationObserver(() => Pick.render(sel)).observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'disabled', 'selected', 'label', 'hidden', 'data-pk'] });
+                Pick.render(sel);
+            },
+            /** Opción anterior/siguiente en el tiempo (data-pk-nav: desc = lo más reciente primero; asc = al revés). */
+            vecinos: (sel) => {
+                const seq = Pick.opts(sel).filter(o => !o.disabled && !Pick.SPECIAL.has(o.value));
+                const i = seq.findIndex(o => o.value === sel.value), desc = sel.dataset.pkNav !== 'asc';
+                if (desc) return { ant: i < 0 ? seq[0] : seq[i + 1], sig: i > 0 ? seq[i - 1] : null };
+                return { ant: i < 0 ? seq[seq.length - 1] : i > 0 ? seq[i - 1] : null, sig: i >= 0 ? seq[i + 1] : null };
+            },
+            render: (sel) => {
+                const box = sel._pk; if (!box) return;
+                if (Pick.open?.sel === sel) Pick.close();
+                box.style.display = sel.style.display === 'none' ? 'none' : '';
+                const os = Pick.opts(sel), cur = sel.value, dis = sel.disabled, modo = Pick.modo(sel);
+                box.className = `pk pk-m-${modo}${sel.classList.contains('status-select') ? ' pk-status' : ''}${dis ? ' pk-dis' : ''}`;
+                if (sel.title) box.title = sel.title;
+                if (modo === 'seg') {
+                    box.innerHTML = `<div class="pk-seg" role="radiogroup">${os.filter(o => !(o.disabled && !o.value)).map(o =>
+                        `<button type="button" role="radio" class="pk-opt${o.value === cur ? ' on' : ''}" aria-checked="${o.value === cur}" data-v="${esc(o.value)}" ${dis || o.disabled ? 'disabled' : ''}>${esc(Pick.label(o))}</button>`).join('')}</div>`;
+                    box.querySelectorAll('.pk-opt').forEach(b => { b.onclick = () => Pick.set(sel, b.dataset.v); });
+                    return;
+                }
+                const o = sel.options[sel.selectedIndex];
+                const nav = sel.dataset.pkNav ? Pick.vecinos(sel) : null;
+                const flecha = (d, op) => `<button type="button" class="pk-arrow" data-d="${d}" ${!op || dis ? 'disabled' : ''} title="${op ? esc((d < 0 ? 'Anterior: ' : 'Siguiente: ') + Pick.label(op)) : ''}" aria-label="${d < 0 ? 'Anterior' : 'Siguiente'}"><i class="fas fa-chevron-${d < 0 ? 'left' : 'right'}"></i></button>`;
+                box.innerHTML = `${nav ? flecha(-1, nav.ant) : ''}<button type="button" class="pk-cur" aria-haspopup="listbox" aria-expanded="false" ${dis ? 'disabled' : ''}><span>${esc(Pick.label(o) || 'Elegir…')}</span>${dis ? '' : '<i class="fas fa-chevron-down"></i>'}</button>${nav ? flecha(1, nav.sig) : ''}`;
+                const trig = box.querySelector('.pk-cur');
+                if (sel.classList.contains('status-select')) { trig.style.color = sel.style.color; trig.style.background = sel.style.background; }
+                trig.onclick = () => Pick.open?.sel === sel ? Pick.close() : Pick.abrir(sel, trig);
+                box.querySelectorAll('.pk-arrow').forEach(b => { b.onclick = () => { const op = Number(b.dataset.d) < 0 ? nav.ant : nav.sig; if (op) Pick.set(sel, op.value); }; });
+            },
+            abrir: (sel, trig) => {
+                Pick.close();
+                if (sel.disabled) return;
+                const os = Pick.opts(sel), cur = sel.value;
+                const reales = os.filter(o => !Pick.SPECIAL.has(o.value));
+                const grid = reales.length > 6 && reales.every(o => Pick.label(o).length <= 16) && !sel.querySelector('optgroup');
+                const item = (o) => `<button type="button" role="option" class="pk-item${o.value === cur ? ' on' : ''}${grid && Pick.SPECIAL.has(o.value) ? ' pk-wide' : ''}" aria-selected="${o.value === cur}" data-v="${esc(o.value)}" ${o.disabled ? 'disabled' : ''}><span>${esc(Pick.label(o))}</span>${o.value === cur && !grid ? '<i class="fas fa-check"></i>' : ''}</button>`;
+                const items = [...sel.children].map(n => n.tagName === 'OPTGROUP'
+                    ? `<div class="pk-group">${esc(n.label)}</div>` + [...n.children].filter(o => !o.hidden).map(item).join('')
+                    : n.tagName === 'OPTION' && !n.hidden ? item(n) : '').join('');
+                const pop = document.createElement('div');
+                pop.className = 'pk-panel'; pop.setAttribute('role', 'listbox');
+                pop.innerHTML = (os.length > 10 ? `<div class="pk-search"><i class="fas fa-magnifying-glass"></i><input type="search" placeholder="Buscar…" aria-label="Buscar"></div>` : '') +
+                    `<div class="pk-list${grid ? ' pk-grid' : ''}">${items}</div><div class="pk-empty" style="display:none;">Sin coincidencias.</div>`;
+                document.body.appendChild(pop);
+                Pick.open = { sel, pop, trig };
+                trig.setAttribute('aria-expanded', 'true');
+                Pick.ubicar(pop, trig);
+                const visibles = () => [...pop.querySelectorAll('.pk-item:not([hidden]):not(:disabled)')];
+                pop.querySelectorAll('.pk-item').forEach(b => { b.onclick = () => Pick.set(sel, b.dataset.v); });
+                const buscar = pop.querySelector('.pk-search input');
+                if (buscar) buscar.oninput = () => {
+                    const q = Pick.sinTilde(buscar.value.trim());
+                    pop.querySelectorAll('.pk-item').forEach(b => { b.hidden = !!q && !Pick.sinTilde(b.textContent).includes(q); });
+                    pop.querySelectorAll('.pk-group').forEach(g => { let n = g.nextElementSibling, alguno = false; while (n && !n.classList.contains('pk-group')) { if (!n.hidden) alguno = true; n = n.nextElementSibling; } g.hidden = !alguno; });
+                    pop.querySelector('.pk-empty').style.display = visibles().length ? 'none' : '';
+                };
+                pop.onkeydown = (e) => {
+                    const v = visibles(), i = v.indexOf(document.activeElement);
+                    const lado = grid && e.target !== buscar;
+                    if (e.key === 'ArrowDown' || (lado && e.key === 'ArrowRight')) { e.preventDefault(); (v[i + 1] || v[0])?.focus(); }
+                    else if (e.key === 'ArrowUp' || (lado && e.key === 'ArrowLeft')) { e.preventDefault(); (i > 0 ? v[i - 1] : buscar || v[v.length - 1])?.focus(); }
+                    else if (e.key === 'Enter' && e.target === buscar) { e.preventDefault(); v[0]?.click(); }
+                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); Pick.close(); trig.focus(); }
+                    else if (e.key === 'Tab') Pick.close();
+                };
+                (buscar || pop.querySelector('.pk-item.on') || visibles()[0])?.focus({ preventScroll: true });
+                pop.querySelector('.pk-item.on')?.scrollIntoView({ block: 'nearest' });
+            },
+            ubicar: (pop, trig) => {
+                const r = trig.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+                pop.style.minWidth = Math.max(r.width, 220) + 'px';
+                if (pop.querySelector('.pk-grid')) pop.style.width = Math.max(r.width, 340) + 'px';
+                const abajo = H - r.bottom - 10, arriba = r.top - 10;
+                if (abajo < 240 && arriba > abajo) { pop.style.bottom = (H - r.top + 6) + 'px'; pop.style.top = ''; pop.style.maxHeight = Math.min(420, arriba) + 'px'; }
+                else { pop.style.top = (r.bottom + 6) + 'px'; pop.style.bottom = ''; pop.style.maxHeight = Math.min(420, abajo) + 'px'; }
+                pop.style.left = Math.max(8, Math.min(r.left, W - pop.offsetWidth - 8)) + 'px';
+            },
+            close: () => {
+                const o = Pick.open; if (!o) return;
+                Pick.open = null; o.pop.remove(); o.trig.setAttribute('aria-expanded', 'false');
+            },
+
+            /** Fecha (día, semana o mes) con flechas, calendario y botón para volver a hoy. step(): 1 = día, 7 = semana. */
+            dateNav: (inp, { step = () => 1 } = {}) => {
+                if (!inp || inp._pk) return;
+                const mes = inp.type === 'month';
+                const box = document.createElement('div');
+                box.className = 'pk pk-date';
+                inp.after(box); box.appendChild(inp); inp._pk = box; inp.classList.add('pk-src-date');
+                box.insertAdjacentHTML('afterbegin', `<button type="button" class="pk-arrow" data-d="-1"><i class="fas fa-chevron-left"></i></button><button type="button" class="pk-cur pk-cal"><i class="fas fa-calendar-days"></i><span></span></button><button type="button" class="pk-arrow" data-d="1"><i class="fas fa-chevron-right"></i></button><button type="button" class="pk-today"></button>`);
+                const hoy = () => new Date().toLocaleDateString('en-CA');
+                const lunes = (f) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toLocaleDateString('en-CA'); };
+                const mover = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+                const fmt = (f, o) => new Date(f + 'T12:00:00').toLocaleDateString('es-GT', o);
+                const cambiar = (v) => { if (!v || v === inp.value) return; inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+                const render = () => {
+                    const st = mes ? 0 : step(), v = inp.value || (mes ? hoy().slice(0, 7) : hoy());
+                    let txt, unidad, hoyTxt, enHoy;
+                    if (mes) { txt = fmt(v + '-15', { month: 'long', year: 'numeric' }); unidad = 'Mes'; hoyTxt = 'Este mes'; enHoy = v === hoy().slice(0, 7); }
+                    else if (st === 7) { const l = lunes(v), d = mover(l, 6); txt = `${fmt(l, { day: 'numeric', month: 'short' })} – ${fmt(d, { day: 'numeric', month: 'short', year: 'numeric' })}`; unidad = 'Semana'; hoyTxt = 'Esta semana'; enHoy = l === lunes(hoy()); }
+                    else { txt = fmt(v, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }); unidad = 'Día'; hoyTxt = 'Hoy'; enHoy = v === hoy(); }
+                    box.querySelector('.pk-cal span').textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
+                    box.querySelector('.pk-cal').title = 'Elegir en el calendario';
+                    box.querySelector('[data-d="-1"]').title = `${unidad} anterior`;
+                    box.querySelector('[data-d="1"]').title = `${unidad === 'Semana' ? 'Semana siguiente' : unidad + ' siguiente'}`;
+                    const t = box.querySelector('.pk-today'); t.textContent = hoyTxt; t.disabled = enHoy;
+                };
+                box.querySelectorAll('.pk-arrow').forEach(b => { b.onclick = () => {
+                    const d = Number(b.dataset.d), v = inp.value || hoy();
+                    if (mes) { const [y, m] = (inp.value || hoy().slice(0, 7)).split('-').map(Number), x = new Date(y, m - 1 + d, 15); cambiar(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`); }
+                    else cambiar(mover(v, d * (step() || 1)));
+                }; });
+                box.querySelector('.pk-today').onclick = () => cambiar(mes ? hoy().slice(0, 7) : hoy());
+                box.querySelector('.pk-cal').onclick = () => { try { inp.showPicker(); } catch { inp.focus(); } };
+                Pick.vigilar(inp, HTMLInputElement.prototype, ['value'], render);
+                inp.addEventListener('change', render);
+                inp._pkRender = render;
+                render();
+            },
+            scan: (root = document) => root.querySelectorAll('select:not([data-pk-done])').forEach(Pick.enhance),
+            init: () => {
+                Pick.scan();
+                let t = 0;
+                new MutationObserver(() => {
+                    if (t) return;
+                    t = requestAnimationFrame(() => { t = 0; Pick.scan(); if (Pick.open && !Pick.open.trig.isConnected) Pick.close(); });
+                }).observe(document.body, { childList: true, subtree: true });
+                document.addEventListener('pointerdown', (e) => { const o = Pick.open; if (o && !o.pop.contains(e.target) && !o.trig.contains(e.target)) Pick.close(); }, true);
+                document.addEventListener('scroll', (e) => { const o = Pick.open; if (o && !o.pop.contains(e.target)) Pick.close(); }, true);
+                window.addEventListener('resize', () => Pick.close());
+            }
+        };
+        window.Pick = Pick;
+
+        // =========================================================
         // EVENTOS (se registran una sola vez)
         // =========================================================
         (() => {
@@ -7135,6 +7507,11 @@
         $('prodMetrica').addEventListener('change', (e) => { Prod.ui.metrica = e.target.value; Prod.draw(); });
         $('prodComp').addEventListener('change', (e) => { Prod.ui.comp = e.target.value; Prod.draw(); });
         $('prodCorte').addEventListener('change', (e) => { Prod.ui.corte = e.target.checked; Prod.draw(); });
+        // Listas desplegables → selectores interactivos; fechas con flechas
+        Pick.dateNav($('horFecha'), { step: () => Hor.ui.vista === 'horario' || Hor.ui.periodo === 'semana' ? 7 : 1 });
+        Pick.dateNav($('horMes'));
+        Pick.dateNav($('prodFecha'));
+        Pick.init();
     </script>
 </body>
 </html>
