@@ -7324,7 +7324,8 @@
             /** Fuentes recordadas en Firebase que este navegador ya no tiene vinculadas. */
             faltan: () => !Vinculos.cargado ? [] : Object.keys(Vinculos.datos).filter(id => {
                 const m = Vinculos.mod(id), v = Vinculos.datos[id];
-                return m && v?.nombre && m.allowed() && (id !== 'sync' || Sync._ini) && !m.src;
+                const permitido = typeof m?.allowed === 'function' ? m.allowed() : ProdSync.allowed();   // conexiones usa el permiso de productividad
+                return m && v?.nombre && permitido && (id !== 'sync' || Sync._ini) && !m.src;
             }),
             nuevoSrc: (id, v, extra) => {
                 const base = {};
@@ -7403,7 +7404,8 @@
             },
             /** Aviso para Ajustes › Fuentes de datos. */
             html: () => {
-                const f = Vinculos.faltan(); if (!f.length) return '';
+                let f = []; try { f = Vinculos.faltan(); } catch (e) { console.warn('Vínculos:', e); }
+                if (!f.length) return '';
                 const arch = f.filter(id => Vinculos.datos[id].kind !== 'url');
                 return `<div class="callout warn" style="margin-bottom:12px;">
                     <strong>Este navegador perdió el vínculo de ${f.length === 1 ? 'un archivo' : `${f.length} archivos`}.</strong>
