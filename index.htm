@@ -1434,9 +1434,16 @@
         const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         /** Serializa un valor como argumento JS seguro dentro de un atributo onclick. */
         const js = (v) => esc(JSON.stringify(v ?? ""));
-        /** Elige un Excel sin usar el cuadro «Abrir archivo» de Windows, que rechaza los archivos que están abiertos en Excel
-            («Este archivo está en uso»). Se elige la carpeta y luego el archivo dentro de la app; así no hace falta cerrar Excel. */
-        const pickExcelFile = async ({ startIn = 'documents', exts = ['.xlsx'] } = {}) => {
+        /** Elige un Excel.
+            - «archivo» (normal): el cuadro «Abrir» de Windows, donde se ven los archivos. Windows lo rechaza si el Excel está abierto («Este archivo está en uso»).
+            - «carpeta» (con el Excel abierto): se elige la carpeta y luego el archivo dentro de la app; no hace falta cerrar Excel. */
+        const pickExcelFile = async ({ startIn = 'documents', exts = ['.xlsx'], modo } = {}) => {
+            modo = modo || pickExcelFile.modo || 'archivo'; pickExcelFile.modo = null;
+            if (modo === 'archivo' && typeof window.showOpenFilePicker === 'function') {
+                const [h] = await window.showOpenFilePicker({ startIn, multiple: false, excludeAcceptAllOption: false,
+                    types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': exts } }] });
+                return h;
+            }
             const dir = await window.showDirectoryPicker({ startIn, mode: 'read' });
             const files = [];
             for await (const h of dir.values()) if (h.kind === 'file' && !h.name.startsWith('~$') && exts.some(x => h.name.toLowerCase().endsWith(x))) files.push(h);
@@ -1456,6 +1463,11 @@
                 document.body.appendChild(ov);
             });
         };
+        window.pickExcelFile = pickExcelFile;
+        /** Botones para vincular: el cuadro normal de Windows y la opción para cuando el Excel está abierto. */
+        const botonesExcel = (fn) => `<button class="btn-action" onclick="${fn}"><i class="fas fa-file-excel"></i> Buscar archivo</button>
+            <button class="btn-action" onclick="pickExcelFile.modo='carpeta'; ${fn}" title="Eliges la carpeta y luego el archivo dentro de la app. No hace falta cerrar el Excel."><i class="fas fa-folder-tree"></i> Con el Excel abierto</button>`;
+        const AYUDA_EXCEL = `<p class="hint" style="margin:-10px 0 16px;">Si Windows dice «El archivo está en uso», usa <b>Con el Excel abierto</b>: eliges la carpeta y luego el archivo, sin cerrar el Excel.</p>`;
         const norm = (v) => String(v ?? "").trim().toUpperCase();
         const slug = (v) => String(v ?? "").replace(/[^a-zA-Z0-9]/g, '');
         const uniq = (arr) => [...new Set(arr)];
@@ -3659,9 +3671,9 @@
                             </div>
                             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; align-items:center;">
                                 <span class="hint" style="margin:0;">o bien</span>
-                                <button class="btn-action" onclick="Sync.link('file')"><i class="fas fa-file-excel"></i> Buscar archivo</button>
-                                <button class="btn-action" onclick="Sync.link('folder')"><i class="fas fa-folder-open"></i> Buscar carpeta</button>
-                            </div>` : `<div class="callout warn" style="margin-bottom:18px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
+                                ${botonesExcel("Sync.link('file')")}
+                                <button class="btn-action" onclick="Sync.link('folder')" title="Si cada mes hay un Excel nuevo"><i class="fas fa-folder-open"></i> Vincular carpeta del año</button>
+                            </div>${AYUDA_EXCEL}` : `<div class="callout warn" style="margin-bottom:18px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
                             <h4 style="font-size:13px; font-weight:600; margin-bottom:4px;">Por enlace</h4>
                             <p class="hint" style="margin-bottom:10px;">SharePoint u OneDrive de la empresa${Remote.m365Ready() ? '' : ' (requiere la conexión con Microsoft 365)'}, o una hoja de cálculo de Google compartida con enlace.</p>
                             <div style="display:flex; gap:8px;">
@@ -5003,8 +5015,8 @@
                         <div id="conxDrop" class="sync-drop"><i class="fas fa-file-arrow-down"></i><strong>Arrastra aquí el Excel de conexiones</strong><span>por ejemplo "3. ST LLamadas y Conexiones.xlsx"</span></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center;">
                             <span class="hint" style="margin:0;">o bien</span>
-                            <button class="btn-action" onclick="ConxSync.link()"><i class="fas fa-file-excel"></i> Buscar archivo</button>
-                        </div>` : `<div class="callout warn" style="margin-bottom:14px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
+                            ${botonesExcel('ConxSync.link()')}
+                        </div>${AYUDA_EXCEL}` : `<div class="callout warn" style="margin-bottom:14px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
                         <div style="display:flex; gap:8px;">
                             <input type="url" id="conxUrl" placeholder="o un enlace de SharePoint / OneDrive" style="flex:1; padding:9px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); font-size:13px;">
                             <button class="btn-action" id="conxUrlBtn"><i class="fas fa-link"></i> Vincular enlace</button>
@@ -5359,8 +5371,8 @@
                         <div id="horDrop" class="sync-drop"><i class="fas fa-file-arrow-down"></i><strong>Arrastra aquí el Excel de horarios</strong><span>por ejemplo "1. Horarios y Datos Asesores ST.xlsx"</span></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center;">
                             <span class="hint" style="margin:0;">o bien</span>
-                            <button class="btn-action" onclick="HorSync.link()"><i class="fas fa-file-excel"></i> Buscar archivo</button>
-                        </div>` : `<div class="callout warn" style="margin-bottom:14px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
+                            ${botonesExcel('HorSync.link()')}
+                        </div>${AYUDA_EXCEL}` : `<div class="callout warn" style="margin-bottom:14px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
                         <div style="display:flex; gap:8px;">
                             <input type="url" id="horUrl" placeholder="o un enlace de SharePoint / OneDrive" style="flex:1; padding:9px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); font-size:13px;">
                             <button class="btn-action" id="horUrlBtn"><i class="fas fa-link"></i> Vincular enlace</button>
@@ -6602,9 +6614,9 @@
                             <div id="prodDrop" class="sync-drop"><i class="fas fa-file-arrow-down"></i><strong>Arrastra aquí el Excel o la carpeta</strong><span>desde el Explorador de Windows (recomendado)</span></div>
                             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; align-items:center;">
                                 <span class="hint" style="margin:0;">o bien</span>
-                                <button class="btn-action" onclick="ProdSync.link('file')"><i class="fas fa-file-excel"></i> Buscar archivo</button>
-                                <button class="btn-action" onclick="ProdSync.link('folder')"><i class="fas fa-folder-open"></i> Buscar carpeta</button>
-                            </div>` : `<div class="callout warn" style="margin-bottom:18px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
+                                ${botonesExcel("ProdSync.link('file')")}
+                                <button class="btn-action" onclick="ProdSync.link('folder')" title="Si cada año o mes hay un Excel nuevo"><i class="fas fa-folder-open"></i> Vincular carpeta</button>
+                            </div>${AYUDA_EXCEL}` : `<div class="callout warn" style="margin-bottom:18px;">Para buscar archivos en la PC abre la app en Google Chrome o Microsoft Edge.</div>`}
                             <h4 style="font-size:13px; font-weight:600; margin-bottom:4px;">Por enlace</h4>
                             <p class="hint" style="margin-bottom:10px;">SharePoint u OneDrive de la empresa${Remote.m365Ready() ? '' : ' (requiere la conexión con Microsoft 365, en Ajustes › Fuente de resultados)'}, o una hoja de cálculo de Google compartida con enlace.</p>
                             <div style="display:flex; gap:8px;">
