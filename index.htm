@@ -1450,7 +1450,7 @@
                     <div style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto">${files.map((f, i) => `<button class="btn-action" data-i="${i}" style="justify-content:flex-start;text-align:left"><i class="fas fa-file-excel"></i> ${esc(f.name)}</button>`).join('')}</div></div></div>`;
                 const close = (v, err) => { ov.remove(); err ? reject(err) : resolve(v); };
                 ov.addEventListener('click', ev => {
-                    const b = ev.target.closest('[data-i]'); if (b) return close(files[+b.dataset.i]);
+                    const b = ev.target.closest('[data-i]'); if (b) { const h = files[+b.dataset.i]; h._carpeta = dir.name; return close(h); }
                     if (ev.target === ov || ev.target.closest('[data-x]')) close(null, new DOMException('Cancelado', 'AbortError'));
                 });
                 document.body.appendChild(ov);
@@ -1807,7 +1807,7 @@
                 }
 
                 App.startDataSync();
-                setTimeout(async () => { await Promise.all([ProdSync.init(), HorSync.init()]).catch(e => console.warn(e)); Fuentes.init(); }, 1500);   // espera a que lleguen los usuarios (para los códigos Neotel)
+                setTimeout(async () => { await Vinculos.cargar(); await Promise.all([ProdSync.init(), HorSync.init()]).catch(e => console.warn(e)); Fuentes.init(); Vinculos.restaurarEnlaces().catch(e => console.warn(e)); Fuentes.renderSidebar(); }, 1500);   // espera a que lleguen los usuarios (para los códigos Neotel)
             },
 
             teardown: () => {
@@ -3384,7 +3384,8 @@
                 Sync.renderSidebar();
                 if (!Sync.allowed()) return;
                 try { Sync.src = await Idb.get(Sync.KEY) || null; } catch (e) { console.warn(e); }
-                if (!Sync.src) { Sync.renderSidebar(); return; }
+                Sync._ini = true;
+                if (!Sync.src) { Sync.renderSidebar(); Fuentes.refresh?.(); return; }
                 if (Sync.src.kind === 'url') {
                     if (Sync.src.provider === 'm365') {
                         try { await Remote.token(false); Sync.start(); }
@@ -3403,7 +3404,7 @@
                 else { Sync.needsPermission = true; Sync.renderSidebar(); }
             },
 
-            save: async () => { await Idb.set(Sync.KEY, Sync.src); },
+            save: async () => { await Idb.set(Sync.KEY, Sync.src); Vinculos.recordar('sync', Sync.src); },
 
             /** Convierte la configuración de semanas en un filtro. */
             weekFilter: () => {
@@ -3494,7 +3495,7 @@
 
             unlink: async () => {
                 if (!confirm("¿Desvincular el archivo de resultados? Las notas ya cargadas no se borran.")) return;
-                Sync.stop(); Sync.src = null; await Idb.del(Sync.KEY);
+                Sync.stop(); Sync.src = null; await Idb.del(Sync.KEY); Vinculos.olvidar('sync');
                 Sync.renderSettings(); Sync.renderSidebar();
             },
 
@@ -4819,7 +4820,7 @@
                     else ConxSync.needsPermission = (await ConxSync.src.handle.queryPermission({ mode: 'read' })) !== 'granted';
                 }
             },
-            save: () => Idb.set(ConxSync.KEY, ConxSync.src),
+            save: async () => { await Idb.set(ConxSync.KEY, ConxSync.src); Vinculos.recordar('conx', ConxSync.src); },
             /** Después de vincular o desvincular: se vuelve a calcular la productividad con (o sin) los datos exactos. */
             reload: () => { ProdSync.renderSettings(); if (ProdSync.src && !ProdSync.busy) ProdSync.check(true); },
 
@@ -4859,7 +4860,7 @@
             unlink: async () => {
                 if (!confirm("¿Desvincular el archivo de conexiones? La hora de ingreso y salida vuelve a estimarse con el archivo de productividad y las llamadas gestionadas quedan en 0.")) return;
                 ConxSync.src = null; ConxSync.needsPermission = false; ConxSync.lastResult = '';
-                await Idb.del(ConxSync.KEY).catch(() => {}); await Idb.del(ConxSync.CACHE).catch(() => {});
+                await Idb.del(ConxSync.KEY).catch(() => {}); await Idb.del(ConxSync.CACHE).catch(() => {}); Vinculos.olvidar('conx');
                 ConxSync.reload();
             },
             resume: async () => {
@@ -5047,7 +5048,7 @@
             src: null, timer: null, busy: false, needsPermission: false, lastResult: '', progress: '',
             cfg: () => State.prodCfg?.[HOR_FIELD] || null,
             allowed: () => UI.hasPerm('chk_sync_productividad'),
-            save: () => Idb.set(HorSync.KEY, HorSync.src),
+            save: async () => { await Idb.set(HorSync.KEY, HorSync.src); Vinculos.recordar('hor', HorSync.src); },
 
             init: async () => {
                 HorSync.stop(); HorSync.src = null; HorSync.needsPermission = false;
@@ -5102,7 +5103,7 @@
             unlink: async () => {
                 if (!confirm("¿Desvincular el Excel de horarios? Los horarios y datos ya cargados se conservan; solo deja de actualizarse.")) return;
                 HorSync.stop(); HorSync.src = null; HorSync.needsPermission = false; HorSync.lastResult = '';
-                await Idb.del(HorSync.KEY).catch(() => {});
+                await Idb.del(HorSync.KEY).catch(() => {}); Vinculos.olvidar('hor');
                 HorSync.renderSettings();
             },
             resume: async () => {
@@ -5498,7 +5499,10 @@
             renderSidebar: () => {
                 const box = $('syncSidebar'); if (!box) return;
                 const pb = $('prodSyncStatus'); if (pb) pb.style.display = 'none';
-                if (!Fuentes.alguna()) { box.style.display = 'none'; return; }
+                if (!Fuentes.alguna()) {
+                    if (Vinculos.faltan().some(id => Vinculos.datos[id].kind !== 'url')) { box.style.display = ''; box.innerHTML = `<button class="sync-resume" onclick="document.getElementById('btnSettings').click(); App.switchSettingsTab('tabFuentes')" title="Este navegador perdió los vínculos de los archivos"><i class="fas fa-link"></i> Restaurar vínculos</button>`; return; }
+                    box.style.display = 'none'; return;
+                }
                 box.style.display = '';
                 if (Fuentes.pidePermiso()) { box.innerHTML = `<button class="sync-resume" onclick="Fuentes.resumeAll()"><i class="fas fa-rotate"></i> Reanudar sincronización</button>`; return; }
                 const ocupado = Fuentes.busy || Sync.busy || ProdSync.busy || HorSync.busy;
@@ -5511,7 +5515,7 @@
             refresh: () => {
                 const el = $('fuentesEstado'); if (!el) return;
                 const L = Fuentes.lista();
-                el.innerHTML = `
+                el.innerHTML = `${Vinculos.html()}
                     <table class="prod-table fuentes-tabla">
                         <thead><tr><th>Fuente</th><th>Archivo</th><th>Estado</th><th>Última lectura</th><th></th></tr></thead>
                         <tbody>${L.map(f => { const [cls, txt] = Fuentes.estado(f); return `<tr>
@@ -6004,7 +6008,7 @@
             allowed: () => UI.hasPerm('chk_sync_productividad'),
             supported: () => XlsxStream.supported(),
             localOk: () => typeof window.showOpenFilePicker === 'function' && typeof window.showDirectoryPicker === 'function',
-            save: async () => { await Idb.set(ProdSync.KEY, ProdSync.src); },
+            save: async () => { await Idb.set(ProdSync.KEY, ProdSync.src); Vinculos.recordar('prod', ProdSync.src); },
 
             init: async () => {
                 ProdSync.stop(); ProdSync.src = null; ProdSync.needsPermission = false;
@@ -6198,7 +6202,7 @@
             cancelChange: () => { if (ProdSync._prev) { ProdSync.src = ProdSync._prev; ProdSync._prev = null; } ProdSync.renderSettings(); },
             unlink: async () => {
                 if (!confirm("¿Desvincular la fuente de productividad? Los datos ya cargados se conservan.")) return;
-                ProdSync.stop(); ProdSync.src = null; ProdSync._prev = null; await Idb.del(ProdSync.KEY);
+                ProdSync.stop(); ProdSync.src = null; ProdSync._prev = null; await Idb.del(ProdSync.KEY); Vinculos.olvidar('prod');
                 ProdSync.renderSettings(); ProdSync.renderStatus();
             },
 
@@ -7249,6 +7253,156 @@
                 }
             }
         };
+
+        // =========================================================
+        // VÍNCULOS DE ARCHIVOS: respaldo en Firebase
+        // El permiso para leer un archivo de la PC solo puede guardarse en el navegador. Si el navegador borra los datos
+        // del sitio (al cerrarse, al limpiar el historial o en una ventana InPrivate), los vínculos se pierden.
+        // Aquí se recuerda en Firebase qué archivo se vinculó y con qué opciones, para restaurarlos todos eligiendo
+        // una sola carpeta (la app busca cada archivo por su nombre). Los enlaces web se restauran solos.
+        // =========================================================
+        const Vinculos = {
+            DOC: MODO_PRUEBA ? 'vinculos_fuentes_prueba' : 'vinculos_fuentes',
+            CAMPOS: {
+                sync: ['kind', 'anio', 'weeksMode', 'weeksValue', 'cola', 'areaDestino', 'configured', 'url', 'provider', 'loc'],
+                prod: ['kind', 'anio', 'colaSugerir', 'areaDestino', 'url', 'provider', 'loc'],
+                conx: ['kind', 'url', 'provider', 'loc'],
+                hor: ['kind', 'url', 'provider', 'loc']
+            },
+            NOMBRES: { sync: 'Resultados de calidad', prod: 'Productividad', conx: 'Conexiones y llamadas', hor: 'Horarios y novedades' },
+            mod: (id) => ({ sync: Sync, prod: ProdSync, conx: ConxSync, hor: HorSync })[id],
+            datos: {}, firmas: {}, cargado: false, persistente: null, busy: false,
+            key: () => String(State.user?.email || '').toLowerCase().replace(/[^a-z0-9]/g, '_'),
+            limpio: (o) => JSON.parse(JSON.stringify(o ?? null)),
+            /** Firma estable (sin la fecha) para no escribir en Firebase si nada cambió. */
+            firmaDe: (o) => { const st = (v) => v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(st).join(',')}]` : `{${Object.keys(v).filter(k => k !== 'fecha').sort().map(k => `${k}:${st(v[k])}`).join(',')}}`) : JSON.stringify(v); return st(o); },
+            cargar: async () => {
+                Vinculos.cargado = false;
+                try { const s = await getDoc(doc(db, 'configuracion', Vinculos.DOC)); Vinculos.datos = (s.exists() && s.data()?.[Vinculos.key()]) || {}; }
+                catch (e) { console.warn('Vínculos:', e); Vinculos.datos = {}; }
+                Object.keys(Vinculos.datos).forEach(k => { if (!Vinculos.datos[k]) delete Vinculos.datos[k]; else Vinculos.firmas[k] = Vinculos.firmaDe(Vinculos.datos[k]); });
+                Vinculos.cargado = true;
+                // Pide al navegador que no borre estos datos por falta de espacio; limpia la lectura de conexiones de versiones anteriores
+                try { Vinculos.persistente = await navigator.storage?.persisted?.() || await navigator.storage?.persist?.() || false; } catch { Vinculos.persistente = false; }
+                ['conx_datos_v2', 'conx_datos_prueba_v2'].forEach(k => Idb.del(k).catch(() => {}));
+            },
+            /** Guarda en Firebase lo necesario para volver a vincular (nunca el archivo ni su contenido). */
+            recordar: async (id, src) => {
+                if (!src || !Vinculos.key()) return;
+                const prev = Vinculos.datos[id] || {};
+                const r = { nombre: src.name || '' };
+                for (const k of Vinculos.CAMPOS[id]) if (src[k] !== undefined) r[k] = src[k];
+                if (src.kind !== 'url' && src.handle) {
+                    r.esCarpeta = src.handle.kind === 'directory';
+                    if (src.handle._carpeta) r.carpeta = src.handle._carpeta;
+                    if (prev.nombre && prev.nombre !== r.nombre) { r.ruta = null; r.raiz = null; if (!src.handle._carpeta) r.carpeta = null; }
+                }
+                const nuevo = Vinculos.limpio({ ...prev, ...r });
+                const firma = Vinculos.firmaDe(nuevo);
+                if (Vinculos.firmas[id] === firma) return;
+                Vinculos.firmas[id] = firma;
+                Vinculos.datos[id] = { ...nuevo, fecha: new Date().toISOString() };
+                try { await setDoc(doc(db, 'configuracion', Vinculos.DOC), { [Vinculos.key()]: { [id]: Vinculos.datos[id] } }, { merge: true }); } catch (e) { console.warn('Vínculos:', e); }
+            },
+            /** Al desvincular a propósito ya no se ofrece restaurarlo. */
+            olvidar: async (id) => {
+                delete Vinculos.datos[id]; delete Vinculos.firmas[id];
+                try { await setDoc(doc(db, 'configuracion', Vinculos.DOC), { [Vinculos.key()]: { [id]: null } }, { merge: true }); } catch (e) { console.warn('Vínculos:', e); }
+            },
+            /** Fuentes recordadas en Firebase que este navegador ya no tiene vinculadas. */
+            faltan: () => !Vinculos.cargado ? [] : Object.keys(Vinculos.datos).filter(id => {
+                const m = Vinculos.mod(id), v = Vinculos.datos[id];
+                return m && v?.nombre && m.allowed() && (id !== 'sync' || Sync._ini) && !m.src;
+            }),
+            nuevoSrc: (id, v, extra) => {
+                const base = {};
+                for (const k of Vinculos.CAMPOS[id]) if (v[k] !== undefined && v[k] !== null) base[k] = v[k];
+                if (id === 'sync') return { seen: {}, weeksMode: 'todas', weeksValue: '', cola: '', areaDestino: '', colasVistas: [], configured: false, ...base, name: v.nombre, ...extra };
+                if (id === 'prod') return { colaSugerir: 'Servicio Técnico', areaDestino: '', seen: null, pendientes: [], colasVistas: [], ...base, name: v.nombre, ...extra };
+                return { ...base, name: v.nombre, ...extra };
+            },
+            reiniciar: async () => {
+                await Promise.all([ProdSync.init(), HorSync.init()]).catch(e => console.warn(e));
+                if (State.notesLoaded) await Sync.init();
+                Fuentes.renderSidebar(); Fuentes.renderAll(); Fuentes.refresh();
+            },
+            /** Los enlaces web (SharePoint, Google) no necesitan permiso de archivo: se restauran solos al entrar. */
+            restaurarEnlaces: async () => {
+                const ids = Vinculos.faltan().filter(id => Vinculos.datos[id].kind === 'url' && Vinculos.datos[id].url);
+                if (!ids.length) return;
+                for (const id of ids) { const m = Vinculos.mod(id); m.src = Vinculos.nuevoSrc(id, Vinculos.datos[id], { kind: 'url' }); await Idb.set(m.KEY, m.src).catch(() => {}); }
+                await Vinculos.reiniciar();
+                UI.showToast(`Se restauraron ${ids.length} vínculo(s) por enlace: ${ids.map(id => Vinculos.NOMBRES[id]).join(', ')}.`, 'success', 6000);
+            },
+            caminar: async (raiz, ruta) => {
+                try {
+                    let d = raiz;
+                    for (const seg of ruta.slice(0, -1)) d = await d.getDirectoryHandle(seg);
+                    const ult = ruta[ruta.length - 1];
+                    try { return await d.getFileHandle(ult); } catch { return await d.getDirectoryHandle(ult); }
+                } catch { return null; }
+            },
+            /** Busca el archivo (o carpeta) por nombre dentro de la carpeta elegida, hasta 6 niveles. */
+            buscar: async (raiz, v, aviso) => {
+                const cola = [raiz]; let vistas = 0;
+                const tomar = async (d) => { try { return v.esCarpeta ? await d.getDirectoryHandle(v.nombre) : await d.getFileHandle(v.nombre); } catch { return null; } };
+                const prof = new Map([[raiz, 0]]);
+                while (cola.length && vistas < 6000) {
+                    const d = cola.shift(); vistas++;
+                    if (vistas % 200 === 0 && aviso) aviso(`Buscando ${v.nombre}… (${vistas} carpetas revisadas)`);
+                    if (!v.carpeta || d.name === v.carpeta) { const h = await tomar(d); if (h) return h; }
+                    if (prof.get(d) >= 6) continue;
+                    try { for await (const h of d.values()) if (h.kind === 'directory' && !/^[.$~]|^(AppData|node_modules)$/i.test(h.name)) { prof.set(h, prof.get(d) + 1); cola.push(h); } } catch { }
+                }
+                return v.carpeta ? Vinculos.buscar(raiz, { ...v, carpeta: '' }, aviso).catch(() => null) : null;
+            },
+            /** Restaura todos los vínculos de archivos eligiendo una sola carpeta que los contenga (por ejemplo «OneDrive - Distelsa»). */
+            restaurar: async () => {
+                const ids = Vinculos.faltan().filter(id => Vinculos.datos[id].kind !== 'url');
+                if (!ids.length || Vinculos.busy) return;
+                if (typeof window.showDirectoryPicker !== 'function') return alert("Para restaurar los vínculos abre la app en Google Chrome o Microsoft Edge.");
+                let raiz;
+                try { raiz = await window.showDirectoryPicker({ id: 'raiz-fuentes', startIn: 'documents', mode: 'read' }); }
+                catch (e) { if (e.name !== 'AbortError') alert("No se pudo abrir la carpeta: " + e.message); return; }
+                Vinculos.busy = true;
+                const aviso = (t) => { const el = $('vincAviso'); if (el) el.textContent = t; };
+                const ok = [], no = [];
+                try {
+                    for (const id of ids) {
+                        const v = Vinculos.datos[id];
+                        aviso(`Buscando ${v.nombre}…`);
+                        let h = v.raiz === raiz.name && Array.isArray(v.ruta) ? await Vinculos.caminar(raiz, v.ruta) : null;
+                        if (!h) h = await Vinculos.buscar(raiz, v, aviso);
+                        if (!h) { no.push(id); continue; }
+                        const m = Vinculos.mod(id);
+                        m.src = Vinculos.nuevoSrc(id, v, { handle: h, name: h.name, kind: id === 'sync' || id === 'prod' ? (h.kind === 'directory' ? 'folder' : 'file') : 'file' });
+                        m.needsPermission = false;
+                        await Idb.set(m.KEY, m.src);
+                        const ruta = await raiz.resolve(h).catch(() => null);
+                        Vinculos.datos[id] = { ...v, ruta: ruta || null, raiz: raiz.name };
+                        delete Vinculos.firmas[id];
+                        await Vinculos.recordar(id, m.src);
+                        ok.push(id);
+                    }
+                } finally { Vinculos.busy = false; aviso(''); }
+                await Vinculos.reiniciar();
+                if (ok.length) UI.showToast(`Vínculos restaurados: ${ok.map(id => Vinculos.NOMBRES[id]).join(', ')}.`, 'success', 7000);
+                if (no.length) alert(`No encontré en la carpeta "${raiz.name}":\n\n${no.map(id => `• ${Vinculos.NOMBRES[id]}: ${Vinculos.datos[id].nombre}${Vinculos.datos[id].carpeta ? ` (carpeta ${Vinculos.datos[id].carpeta})` : ''}`).join('\n')}\n\nElige una carpeta que contenga esos archivos (por ejemplo «OneDrive - Distelsa») o vincúlalos uno por uno.`);
+            },
+            /** Aviso para Ajustes › Fuentes de datos. */
+            html: () => {
+                const f = Vinculos.faltan(); if (!f.length) return '';
+                const arch = f.filter(id => Vinculos.datos[id].kind !== 'url');
+                return `<div class="callout warn" style="margin-bottom:12px;">
+                    <strong>Este navegador perdió el vínculo de ${f.length === 1 ? 'un archivo' : `${f.length} archivos`}.</strong>
+                    La app los recuerda: ${f.map(id => `<b>${esc(Vinculos.NOMBRES[id])}</b> (${esc(Vinculos.datos[id].nombre)})`).join(', ')}.
+                    ${arch.length ? `<div style="margin-top:6px;">Elige una sola vez la carpeta que los contiene (por ejemplo <b>OneDrive - Distelsa</b>) y la app vuelve a vincularlos con las mismas opciones.</div>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px;"><button class="btn-action btn-primary" onclick="Vinculos.restaurar()" ${Vinculos.busy ? 'disabled' : ''}><i class="fas fa-link"></i> Restaurar vínculos</button><span class="hint" id="vincAviso" style="margin:0;"></span></div>` : ''}
+                    <div class="hint" style="margin:8px 0 0;">Pasa cuando el navegador borra los datos de los sitios: al cerrarse (si está configurado así), al limpiar el historial o en una ventana InPrivate.${Vinculos.persistente === false ? ' Este navegador puede volver a borrarlos.' : ''}</div>
+                </div>`;
+            }
+        };
+        window.Vinculos = Vinculos;
 
         // =========================================================
         // SELECTORES INTERACTIVOS (en lugar de listas desplegables)
