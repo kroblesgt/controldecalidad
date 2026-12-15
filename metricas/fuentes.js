@@ -303,6 +303,8 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // Fuentes
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
+/** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
+export const VERSION_DATOS = 4;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
@@ -433,7 +435,7 @@ export async function leerProd(file, op = {}) {
         });
     }
     const datos = new Map(); let C = null, filas = 0;
-    const ci = [];
+    const ci = [], totales = new Map();
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -446,20 +448,26 @@ export async function leerProd(file, op = {}) {
             return;
         }
         const esTotal = String(r[C.rango] ?? '').trim() === 'Total';
-        // Base anterior: solo filas "Total". Base nueva (por hora): se suman las horas y se ignora su fila "Total"
-        if (horaria ? esTotal : !esTotal) return;
+        // Base anterior: solo filas "Total". Base nueva (por hora): se usa su fila "Total" del día (igual que el reporte);
+        // si un día no la trae, se suman sus horas
+        if (!horaria && !esTotal) return;
         const id = horaria ? idDe(r[C.usuario]) : String(r[C.id] ?? '').trim(); if (!id || !/^\d{3,6}$/.test(id)) return;
         const f = fechaIso(r[C.fecha]) || fechaIso(r[C.fecha2]); if (!f) return;
         const login = secs(r[ci[5]]); if (login <= 0 && !num(r[ci[0]])) return;
         if (!datos.has(`${id}|${f}`)) filas++;
         const v = PROD_CAMPOS.map(([, , , tipo], i) => ci[i] === -1 ? 0 : tipo === 'n' ? num(r[ci[i]]) : Math.round(secs(r[ci[i]])));
-        const k = `${id}|${f}`, prev = datos.get(k);
-        if (prev) v.forEach((x, i) => { prev[i] = PROD_CAMPOS[i][0] === 'tmo' ? Math.max(prev[i], x) : prev[i] + x; });
-        else datos.set(k, v);
+        const k = `${id}|${f}`;
+        if (horaria && esTotal) totales.set(k, v);
+        else {
+            const prev = datos.get(k);
+            if (prev) v.forEach((x, i) => { prev[i] = PROD_CAMPOS[i][0] === 'tmo' ? Math.max(prev[i], x) : prev[i] + x; });
+            else datos.set(k, v);
+        }
         const o = asesores.get(id), cola = C.cola !== -1 ? limpio(r[C.cola]) : '';
         if (!o) asesores.set(id, { nombre: nombreDe(r[C.usuario]), origen: cola, datos: false });
         else if (cola && (!o.origen || norm(o.origen) === 'pendiente')) { o.origen = cola; o.datos = false; }
     }, { quick: horaria ? null : { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
+    for (const [k, v] of totales) datos.set(k, v);   // la fila "Total" del día manda sobre la suma de horas
     // TMO del día = conversación entrante ÷ llamadas entrantes (igual al TMO del reporte anterior; «atención» es solo el timbrado)
     const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'convE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
     if (horaria || ci[iT] === -1) for (const v of datos.values()) v[iT] = v[iL] > 0 ? Math.round(v[iA] / v[iL]) : 0;

@@ -242,7 +242,7 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
             por: S.perfil?.nombre || S.user?.email || '', filas: lect[id].filas, desde: r[0], hasta: r[1] };
     }
     const cruce = lect.llamadas ? { entrantes: lect.llamadas.filas, ...lect.llamadas.cruce } : null;
-    await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
+    await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), version: F.VERSION_DATOS, cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
     await refrescarManifest();
     ui('Listo', 100);
     return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000) };
