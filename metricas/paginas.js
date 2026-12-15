@@ -561,12 +561,12 @@ export async function ficha(a, nombre, ctx) {
 // CRUCES: diccionario de motivos
 // =====================================================================
 let DIC = null;
-const cargarMotivos = async () => {
+export const cargarMotivos = async () => {
     if (DIC) return DIC;
     try { const sn = await getDoc(doc(db, 'config', 'dic')); DIC = sn.exists() ? (sn.data().motivos || []) : []; } catch { DIC = []; }
     return DIC;
 };
-const motivoDe = (i) => i >= 0 ? (DIC?.[i] || `Motivo ${i}`) : 'Sin tipificar';
+export const motivoDe = (i) => i >= 0 ? (DIC?.[i] || `Motivo ${i}`) : 'Sin tipificar';
 const esSistema = (i) => i >= 0 && /^RESOLUCIONES DE SISTEMA/i.test(DIC?.[i] || '');
 const categoriaDe = (i) => i >= 0 ? motivoDe(i).split(' › ')[0] : 'Sin tipificar';
 const hm = (min) => ok(min) && min >= 0 ? `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}` : '—';
@@ -789,8 +789,8 @@ function detalleAdh(f, rows, tol) {
 // =====================================================================
 // DETALLE POR LLAMADA
 // =====================================================================
-const SUB_TXT = ['Atendida', 'Sonó sin contestar', 'Abandonada en cola', 'Abandonada', 'Marcando'];
-const COLA_TXT = { 2: 'Oficinas Centrales', 3: 'Transporte', 4: 'E-Commerce', 5: 'Servicio Técnico', 6: 'Teki', 11: 'Viajes MAX' };
+export const SUB_TXT = ['Atendida', 'Sonó sin contestar', 'Abandonada en cola', 'Abandonada', 'Marcando'];
+export const COLA_TXT = { 2: 'Oficinas Centrales', 3: 'Transporte', 4: 'E-Commerce', 5: 'Servicio Técnico', 6: 'Teki', 11: 'Viajes MAX' };
 const FILTROS_DET = [
     ['todas', 'Todas'], ['at', 'Atendidas'], ['noat', 'No atendidas'], ['recl', 'Con reclamo'], ['rec', 'Con recontacto'],
     ['enc', 'Con encuesta'], ['det', 'Detractores (1-6)'], ['nofrc', 'No resuelto (PRE2)'], ['nota', 'Con nota Sento'], ['notabaja', 'Nota Sento menor a la meta']

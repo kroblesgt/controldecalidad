@@ -10,13 +10,14 @@ import {
 } from './core.js';
 import * as P from './paginas.js';
 import * as A from './admin.js';
+import { custom } from './custom.js';
 
 const PAGINAS = {
     resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
-    tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle,
+    tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle, custom,
     fuentes: A.fuentes, asesores: A.asesores, usuarios: (el) => A.usuarios(el, 'u'), metas: A.metas
 };
-const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'tipificaciones', 'recontactos', 'adherencia', 'detalle']);
+const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'tipificaciones', 'recontactos', 'adherencia', 'detalle', 'custom']);
 const app = document.getElementById('app');
 let creandoAdmin = false;
 
@@ -140,7 +141,7 @@ async function cargarSesion(user) {
             [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
         }
         S.config = c.exists() ? c.data() : {};
-        if (S.perfil.rol === 'admin' && (S.config.version || 1) < 2) { try { await A.migrar(); S.config.version = 2; } catch (e) { console.warn('Migración', e); } }
+        if (S.perfil.rol === 'admin' && (S.config.version || 1) < 3) { try { await A.migrar(); S.config.version = 3; } catch (e) { console.warn('Migración', e); } }
         S.manifest = m.exists() ? m.data() : { parts: {}, fuentes: {} };
         S.filtros = filtrosIniciales();
         armarEstructura();
@@ -162,6 +163,7 @@ function filtrosIniciales() {
     if (areasVisibles().length === 1) f.area = areasVisibles()[0];
     return f;
 }
+window.metricasFiltros = (fx) => { Object.assign(S.filtros, fx); if (fx.preset && fx.preset !== 'custom') { const r = rangoPreset(fx.preset); if (r) [S.filtros.desde, S.filtros.hasta] = r; } if (S.filtros.area !== '*' && !areasVisibles().includes(S.filtros.area)) S.filtros.area = '*'; if (S.filtros.emp !== '*' && !empresasVisibles().includes(S.filtros.emp)) S.filtros.emp = '*'; guardarFiltros(); irA(S.ruta); };
 const guardarFiltros = () => lsSet(`metricas.filtros.${S.user.uid}`, S.filtros);
 
 // ---------------------------------------------------------------------
@@ -224,6 +226,8 @@ const AYUDA = {
         mide: ['FRC real: % de llamadas cuyo número no vuelve a llamar en 7 días', 'Recontactos por motivo (qué temas hacen volver al cliente)', 'Recontactos por asesor', 'Comparación con el FRC de la encuesta'] },
     adherencia: { para: 'Comparar la hora real de conexión de cada asesor con su horario programado.',
         mide: ['% de días puntuales (con la tolerancia de Metas)', 'Entradas tarde y salidas antes, en días y minutos', 'Días programados sin conexión y días extra', 'Horas conectadas contra horas programadas y tiempo en cada estado'] },
+    custom: { para: 'Armar tus propias tablas y gráficas con cualquier base, como una tabla dinámica de Excel, y guardarlas como vistas.',
+        mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
     detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
         mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos'] }
 };
