@@ -244,3 +244,23 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .tabs button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--text-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--primary); border-color: var(--primary); }
+
+/* Filtros con etiqueta */
+.filters { align-items: flex-end; gap: 10px; }
+.fgrp { display: flex; flex-direction: column; gap: 3px; }
+.fgrp > label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text-3); padding-left: 2px; }
+.fgrp.activo select { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.freset { height: 32px; }
+.topbar .crumb b { color: var(--text-2); font-weight: 600; }
+.content-in { display: flex; flex-direction: column; gap: 20px; }
+/* Ayuda de cada módulo */
+.ayuda { background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: var(--radius); padding: 0; }
+.ayuda summary { cursor: pointer; padding: 11px 16px; font-weight: 600; font-size: 13.5px; color: var(--primary); list-style: none; }
+.ayuda summary::-webkit-details-marker { display: none; }
+.ayuda summary i { margin-right: 6px; }
+.ayuda-b { padding: 0 16px 14px 38px; font-size: 13px; color: var(--text-2); }
+.ayuda-b p { margin: 0 0 8px; }
+.ayuda-t { font-weight: 700; font-size: 12px; color: var(--text-1, #0b1f3a); margin-bottom: 4px; }
+.ayuda-b ul { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; }
+.ayuda-b li { margin-bottom: 3px; break-inside: avoid; }
+@media (max-width: 980px) { .ayuda-b ul { columns: 1; } }

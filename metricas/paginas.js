@@ -165,7 +165,7 @@ export async function llamadas(el, ctx) {
                 { label: 'Abandonadas', data: ks.map(k => m.get(k)?.aband ?? null), backgroundColor: '#f6a5a5', stack: 's', order: 3 },
                 { type: 'line', label: '% Servicio (15 s)', data: ks.map(k => m.get(k)?.servicio ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 },
                 { type: 'line', label: '% Servicio (20 s)', data: ks.map(k => m20.get(k)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], yAxisID: 'y2', tension: .3, pointRadius: 0, order: 1 },
-                { type: 'line', label: '% Abandono', data: ks.map(k => m.get(k)?.abandono ?? null), borderColor: COLOR.rojo, backgroundColor: COLOR.rojo, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 },
+                { type: 'line', label: '% Atención', data: ks.map(k => m.get(k)?.atencion ?? null), borderColor: COLOR.azulOsc, backgroundColor: COLOR.azulOsc, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 },
                 ...(ok(metaS) ? [{ type: 'line', label: 'Meta de servicio', data: ks.map(() => metaS), borderColor: 'rgba(22,163,74,.45)', borderDash: [2, 4], pointRadius: 0, yAxisID: 'y2', order: 0 }] : [])
             ]
         },
