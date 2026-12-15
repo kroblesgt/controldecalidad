@@ -290,6 +290,11 @@ export const Agg = {
             pAdmin: t.login ? t.admin / t.login : null,
             pBano: t.login ? t.bano / t.login : null,
             pCoach: t.login ? t.coaching / t.login : null,
+            conv: t.convE + t.convS, rrss: (t.rrss1 || 0) + (t.rrss2 || 0), crm: (t.preview || 0) + t.postview + (t.otrosCrm || 0) + t.marcado,
+            pConv: t.login ? (t.convE + t.convS) / t.login : null, pAlm: t.login ? t.almuerzo / t.login : null, pDesc: t.login ? t.descanso / t.login : null,
+            pTest: t.login ? t.testear / t.login : null, pRrss: t.login ? ((t.rrss1 || 0) + (t.rrss2 || 0)) / t.login : null,
+            pCrm: t.login ? ((t.preview || 0) + t.postview + (t.otrosCrm || 0) + t.marcado) / t.login : null, pHold: t.login ? (t.holdE + (t.holdS || 0)) / t.login : null,
+            convSProm: t.llamS ? t.convS / t.llamS : null,
             almDia: t.dAlm ? t.almuerzo / t.dAlm : null,
             descDia: t.dDesc ? t.descanso / t.dDesc : null,
             loginDia: t.dias ? t.login / t.dias : null,
@@ -613,7 +618,12 @@ if (window.Chart) {
                 if (tipo === 'bar' && n > 40) return;
                 const eje = chart.scales[horiz ? m.xAxisID : m.yAxisID];
                 const pct = eje?.options?.max > 0 && eje?.options?.max <= 1.1 && !(eje?.options?.min < 0);
-                const fmt = ds.fmtEtiqueta || ((v) => pct ? Math.round(v * 100) + '%' : (Number.isInteger(v) || Math.abs(v) >= 100) ? Math.round(v).toLocaleString('es-GT') : (Math.round(v * 10) / 10).toLocaleString('es-GT'));
+                // NPS y notas van redondeados (como en los reportes)
+                const entero = /^(nps|nota)/i.test(ds.label || '');
+                const fmt = ds.fmtEtiqueta || ((v) => pct ? Math.round(v * 100) + '%' : (entero || Number.isInteger(v) || Math.abs(v) >= 100) ? Math.round(v).toLocaleString('es-GT') : (Math.round(v * 10) / 10).toLocaleString('es-GT'));
+                const apilado = tipo === 'bar' && !!chart.options.scales?.[horiz ? 'x' : 'y']?.stacked;
+                // Texto oscuro sobre colores claros (amarillo, gris), blanco sobre los demás
+                const claro = (c) => { const h = String(c || '').replace('#', ''); if (h.length !== 6) return false; const [r, g, b] = [0, 2, 4].map(k => parseInt(h.slice(k, k + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 165; };
                 ctx.save();
                 const tam = n <= 10 ? 13.5 : n <= 20 ? 12 : 10.5;
                 ctx.font = `700 ${tam + 1}px "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif`;
@@ -622,13 +632,18 @@ if (window.Chart) {
                     const v = ds.data[j];
                     if (v === null || v === undefined || isNaN(v) || (tipo === 'bar' && v === 0)) return;
                     const txt = fmt(v); let x = el.x, y = el.y;
+                    if (apilado) {
+                        // Barras apiladas: el número va dentro de su segmento, solo si cabe
+                        const largo = horiz ? Math.abs(el.x - el.base) : Math.abs(el.base - el.y), grueso = horiz ? el.height : el.width;
+                        const tw = ctx.measureText(txt).width;
+                        if ((horiz ? largo < tw + 8 : largo < tam + 6) || (!horiz && grueso && tw > grueso - 4)) return;
+                        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillStyle = claro(Array.isArray(ds.backgroundColor) ? ds.backgroundColor[j] : ds.backgroundColor) ? '#18243a' : '#fff';
+                        ctx.fillText(txt, horiz ? (el.x + el.base) / 2 : x, horiz ? y : (el.y + el.base) / 2); return;
+                    }
                     if (tipo === 'bar') {
                         if (horiz) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; x += 4; }
-                        else if (ds.stack !== undefined && chart.options.scales?.y?.stacked) {
-                            if (Math.abs(el.base - el.y) < 14) return;
-                            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                            ctx.fillStyle = '#fff'; ctx.fillText(txt, x, (el.y + el.base) / 2); return;
-                        } else { if (el.width && ctx.measureText(txt).width > el.width + 8) return; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 4; }
+                        else { if (el.width && ctx.measureText(txt).width > el.width + 8) return; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 4; }
                     } else if (abajo) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; y += 6; }
                     else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
                     ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';

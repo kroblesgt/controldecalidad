@@ -264,7 +264,8 @@ export async function productividad(el, ctx) {
             ${card('Llamadas por asesor', 'Entrantes y salientes conectadas en el periodo', `<div class="chart-box lg" style="height:${Math.max(300, Math.min(filas.length, 40) * 22 + 40)}px"><canvas id="gAse"></canvas></div>`)}
             ${card('Tendencia del equipo', `Llamadas por hora y TMO por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTend', 'lg'))}
         </div>
-        ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>')}`;
+        ${card('Distribución del tiempo', 'Cómo se reparte el tiempo de login de cada asesor (los 25 con más horas)', `<div class="chart-box" style="height:${Math.max(320, Math.min(filas.length, 25) * 28 + 70)}px"><canvas id="gDist"></canvas></div>`)}
+        ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>', `<span class="seg" id="pVista"><button data-v="llam" class="on">Llamadas</button><button data-v="horas">Tiempos (horas)</button><button data-v="pct">Tiempos (% del login)</button></span>`)}`;
     const orden = [...filas].filter(f => f.llamE + f.llamS > 0).sort((a, b) => b.llam - a.llam).slice(0, 40);
     grafica(document.getElementById('gAse'), {
         type: 'bar', data: { labels: orden.map(f => f.nombre), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#93c5fd' }] },
@@ -279,27 +280,60 @@ export async function productividad(el, ctx) {
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: 'Llamadas por hora' } }, y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'TMO (min)' } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y2' ? `TMO: ${fMS(c.parsed.y * 60)}` : `Llamadas por hora: ${fDec(c.parsed.y, 2)}` } } } }
     });
-    tabla(document.getElementById('tAse'), [
-        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
-        { k: 'dias', lbl: 'Días', cls: 'r', fmt: fInt },
-        { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM, titulo: 'Horas de login en el periodo' },
-        { k: 'llam', lbl: 'Entrantes', cls: 'r', fmt: fInt, titulo: 'Llamadas entrantes conectadas' },
-        { k: 'llamS', lbl: 'Salientes', cls: 'r', fmt: fInt, titulo: 'Llamadas salientes conectadas' },
-        { k: 'perdE', lbl: 'Perdidas', cls: 'r', fmt: fInt, titulo: 'Entrantes que sonaron y no se contestaron (ringing)' },
-        { k: 'lph', lbl: 'Llam./hora', cls: 'r', fmt: v => fDec(v, 2), est: f => estado('lph', f.lph, f.area), titulo: 'Llamadas ÷ (login − almuerzo − coaching)' },
-        { k: 'tmo', lbl: 'TMO', cls: 'r', fmt: fMS, est: f => estado('tmo', f.tmo, f.area), titulo: 'Promedio de los días' },
-        { k: 'convProm', lbl: 'Conversación', cls: 'r', fmt: fMS, titulo: 'Conversación entrante por llamada' },
-        { k: 'holdProm', lbl: 'Hold', cls: 'r', fmt: fMS, titulo: 'Hold entrante por llamada' },
-        { k: 'acwProm', lbl: 'Postview', cls: 'r', fmt: fMS, titulo: 'Postview CRM por llamada entrante' },
-        { k: 'pOcio', lbl: '% Ocio', cls: 'r', fmt: fPct, est: f => estado('pOcio', f.pOcio, f.area) },
-        { k: 'pAdmin', lbl: '% Admin.', cls: 'r', fmt: fPct },
-        { k: 'pBano', lbl: '% Baño', cls: 'r', fmt: fPct },
-        { k: 'pCoach', lbl: '% Coaching', cls: 'r', fmt: fPct },
-        { k: 'almDia', lbl: 'Almuerzo/día', cls: 'r', fmt: fHM, titulo: 'Promedio de los días con almuerzo' },
-        { k: 'descDia', lbl: 'Break/día', cls: 'r', fmt: fMS, titulo: 'Promedio de los días con break' }
-    ], {
-        filas, orden: { k: 'llam', dir: -1 }, buscar: ['nombre'], exportar: 'Productividad por asesor', hoja: 'Productividad',
+    // Distribución del tiempo de login
+    const SEG = [['pConv', 'Conversación', COLOR.azul], ['pOcio', 'Ocio', '#9aa8bd'], ['pAdmin', 'Administrativo', COLOR.morado], ['pAlm', 'Almuerzo', '#e8b43c'],
+        ['pBano', 'Baño', COLOR.teal], ['pDesc', 'Descanso', '#7fb0e6'], ['pCoach', 'Coaching', COLOR.verde], ['pRrss', 'Redes sociales', '#c2417a'], ['pCrm', 'CRM y marcado', COLOR.naranja], ['pTest', 'Testear', '#5b6b82']];
+    const dist = [...filas].filter(f => f.login > 0).sort((a, b) => b.login - a.login).slice(0, 25);
+    grafica(document.getElementById('gDist'), {
+        type: 'bar', data: { labels: dist.map(f => f.nombre), datasets: SEG.map(([k, l, c]) => ({ label: l, data: dist.map(f => f[k] || 0), backgroundColor: c, fmtEtiqueta: v => Math.round(v * 100) + '%' })) },
+        options: { indexAxis: 'y', scales: { x: { stacked: true, ...ejePct() }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } } },
+            plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.x)} · ${fHM(c.parsed.x * dist[c.dataIndex].login)}` } } } }
+    });
+    const nom = { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre };
+    const COLS = {
+        llam: [nom,
+            { k: 'dias', lbl: 'Días', cls: 'r', fmt: fInt },
+            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM, titulo: 'Horas de login en el periodo' },
+            { k: 'llam', lbl: 'Entrantes', cls: 'r', fmt: fInt, titulo: 'Llamadas entrantes conectadas' },
+            { k: 'llamS', lbl: 'Salientes', cls: 'r', fmt: fInt, titulo: 'Llamadas salientes conectadas' },
+            { k: 'noConS', lbl: 'Salientes no conectadas', cls: 'r', fmt: fInt },
+            { k: 'perdE', lbl: 'Perdidas entrantes', cls: 'r', fmt: fInt, titulo: 'Entrantes que sonaron y no se contestaron (ringing)' },
+            { k: 'perdS', lbl: 'Perdidas salientes', cls: 'r', fmt: fInt },
+            { k: 'lph', lbl: 'Llam./hora', cls: 'r', fmt: v => fDec(v, 2), est: f => estado('lph', f.lph, f.area), titulo: 'Llamadas ÷ (login − almuerzo − coaching)' },
+            { k: 'tmo', lbl: 'TMO', cls: 'r', fmt: fMS, est: f => estado('tmo', f.tmo, f.area), titulo: 'Conversación entrante ÷ llamadas entrantes, promedio de los días' },
+            { k: 'convProm', lbl: 'Conv. entrante', cls: 'r', fmt: fMS, titulo: 'Conversación entrante por llamada' },
+            { k: 'convSProm', lbl: 'Conv. saliente', cls: 'r', fmt: fMS, titulo: 'Conversación saliente por llamada' },
+            { k: 'holdProm', lbl: 'Hold', cls: 'r', fmt: fMS, titulo: 'Hold entrante por llamada' },
+            { k: 'acwProm', lbl: 'Postview', cls: 'r', fmt: fMS, titulo: 'Postview CRM por llamada entrante' }],
+        horas: [nom,
+            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM },
+            { k: 'convE', lbl: 'Conv. entrante', cls: 'r', fmt: fHM }, { k: 'convS', lbl: 'Conv. saliente', cls: 'r', fmt: fHM },
+            { k: 'ocio', lbl: 'Ocio', cls: 'r', fmt: fHM }, { k: 'admin', lbl: 'Administrativo', cls: 'r', fmt: fHM },
+            { k: 'almuerzo', lbl: 'Almuerzo', cls: 'r', fmt: fHM }, { k: 'bano', lbl: 'Baño', cls: 'r', fmt: fHM },
+            { k: 'descanso', lbl: 'Descanso', cls: 'r', fmt: fHM }, { k: 'coaching', lbl: 'Coaching', cls: 'r', fmt: fHM },
+            { k: 'testear', lbl: 'Testear', cls: 'r', fmt: fHM },
+            { k: 'rrss1', lbl: 'RRSS (chats activos)', cls: 'r', fmt: fHM }, { k: 'rrss2', lbl: 'RRSS (nuevos + activos)', cls: 'r', fmt: fHM },
+            { k: 'marcado', lbl: 'Marcado', cls: 'r', fmt: fHM }, { k: 'preview', lbl: 'Preview CRM', cls: 'r', fmt: fHM },
+            { k: 'postview', lbl: 'Postview CRM', cls: 'r', fmt: fHM }, { k: 'otrosCrm', lbl: 'Otros CRM', cls: 'r', fmt: fHM },
+            { k: 'holdE', lbl: 'Hold entrante', cls: 'r', fmt: fHM }, { k: 'holdS', lbl: 'Hold saliente', cls: 'r', fmt: fHM }],
+        pct: [nom,
+            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM },
+            { k: 'pConv', lbl: '% Conversación', cls: 'r', fmt: fPct }, { k: 'pOcio', lbl: '% Ocio', cls: 'r', fmt: fPct, est: f => estado('pOcio', f.pOcio, f.area) },
+            { k: 'pAdmin', lbl: '% Administrativo', cls: 'r', fmt: fPct }, { k: 'pAlm', lbl: '% Almuerzo', cls: 'r', fmt: fPct },
+            { k: 'pBano', lbl: '% Baño', cls: 'r', fmt: fPct }, { k: 'pDesc', lbl: '% Descanso', cls: 'r', fmt: fPct },
+            { k: 'pCoach', lbl: '% Coaching', cls: 'r', fmt: fPct }, { k: 'pTest', lbl: '% Testear', cls: 'r', fmt: fPct },
+            { k: 'pRrss', lbl: '% Redes sociales', cls: 'r', fmt: fPct }, { k: 'pCrm', lbl: '% CRM y marcado', cls: 'r', fmt: fPct },
+            { k: 'pHold', lbl: '% Hold', cls: 'r', fmt: fPct },
+            { k: 'almDia', lbl: 'Almuerzo/día', cls: 'r', fmt: fHM, titulo: 'Promedio de los días con almuerzo' },
+            { k: 'descDia', lbl: 'Break/día', cls: 'r', fmt: fMS, titulo: 'Promedio de los días con break' }]
+    };
+    const pintarTabla = (v) => tabla(document.getElementById('tAse'), COLS[v], {
+        filas, orden: { k: v === 'llam' ? 'llam' : 'login', dir: -1 }, buscar: ['nombre'], exportar: 'Productividad por asesor', hoja: 'Productividad',
         total: { nombre: 'Total del equipo', area: ctx.area, emp: null, ...T }, alClic: f => ficha(f.a, f.nombre, ctx)
+    });
+    pintarTabla('llam');
+    document.querySelectorAll('#pVista button').forEach(b => b.onclick = () => {
+        document.querySelectorAll('#pVista button').forEach(x => x.classList.toggle('on', x === b)); pintarTabla(b.dataset.v);
     });
 }
 
@@ -398,11 +432,11 @@ export async function nps(el, ctx) {
     });
     grafica(document.getElementById('gMix'), {
         type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
-            { label: 'Promotores', data: ks.map(k => m.get(k)?.pProm ?? null), backgroundColor: '#22c55e' },
-            { label: 'Neutros', data: ks.map(k => m.get(k)?.pNeu ?? null), backgroundColor: '#facc15' },
-            { label: 'Detractores', data: ks.map(k => m.get(k)?.pDet ?? null), backgroundColor: '#ef4444' }
+            { label: 'Promotores', data: ks.map(k => m.get(k)?.pProm ?? null), backgroundColor: '#12805c' },
+            { label: 'Neutros', data: ks.map(k => m.get(k)?.pNeu ?? null), backgroundColor: '#e8b43c' },
+            { label: 'Detractores', data: ks.map(k => m.get(k)?.pDet ?? null), backgroundColor: '#c2412d' }
         ] },
-        options: { scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ...ejePct() } }, plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.y)}` } } } }
+        options: { datasets: { bar: { maxBarThickness: 90 } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ...ejePct() } }, plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.y)}` } } } }
     });
     const filas = porAsesor(ag, Agg.nps);
     tabla(document.getElementById('tNps'), [

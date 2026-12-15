@@ -304,7 +304,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 4;
+export const VERSION_DATOS = 5;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
@@ -410,7 +410,14 @@ export const PROD_CAMPOS = [
     ['postview', 'Tiempo de Postview CRM', false, 't'],
     ['holdE', 'Tiempo de Hold Entrante', false, 't'],
     ['marcado', 'Tiempo de Marcado', false, 't'],
-    ['tmo', 'TMO', true, 't']
+    ['tmo', 'TMO', true, 't'],
+    // Columnas adicionales de la base por hora
+    ['rrss1', 'Redes Sociales (Solo Chats Activos)', false, 't'],
+    ['rrss2', 'Redes Sociales (Chats Nuevos + Activos)', false, 't'],
+    ['preview', 'Tiempo de Preview CRM', false, 't'],
+    ['otrosCrm', 'Tiempo Otros CRM', false, 't'],
+    ['holdS', 'Tiempo de Hold Saliente', false, 't'],
+    ['perdS', 'Llamadas Perdidas en Ringing (Saliente)', false, 'n']
 ];
 
 /** Productividad: hoja "Base Productividad" (filas "Total" de cada día) y hoja "Datos" (área de cada asesor). */
