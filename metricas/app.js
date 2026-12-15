@@ -187,7 +187,7 @@ function armarEstructura() {
                 <div><h1 id="titulo"></h1><div class="crumb" id="crumb"></div></div>
                 <div class="filters" id="filtros"></div>
             </header>
-            <main class="content" id="contenido"></main>
+            <main class="content"><div id="ayuda"></div><div id="contenido" class="content-in"></div></main>
         </div></div>`;
     $('#menu').onclick = () => $('#shell').classList.toggle('menu-open');
     $('#cuenta').onclick = () => {
@@ -202,17 +202,55 @@ function armarEstructura() {
     window.onhashchange = () => irA(location.hash.replace(/^#\/?/, ''));
 }
 
+// ---------------------------------------------------------------------
+// Ayuda de cada módulo: para qué sirve y qué se puede medir
+// ---------------------------------------------------------------------
+const AYUDA = {
+    resumen: { para: 'Ver de un vistazo cómo va el call center en el periodo elegido y compararlo con el periodo anterior.',
+        mide: ['Llamadas entrantes, % de servicio (15 y 20 s) y % de abandono', 'Llamadas por hora y TMO del equipo', 'Nota de calidad de Sento, NPS y FRC', 'Comparativo entre áreas'] },
+    llamadas: { para: 'Saber si se está contestando a tiempo y en qué horas y días se satura la cola.',
+        mide: ['Entrantes, atendidas y abandonadas', '% de servicio (contestadas en 15 y 20 s) y % de atención', 'Tiempo promedio de espera (ASA)', 'Perfil por hora y mapa día × hora para planificar horarios y almuerzos'] },
+    productividad: { para: 'Ver cuánto trabaja cada asesor durante su conexión y en qué se va el tiempo.',
+        mide: ['Llamadas por hora (sobre horas netas: login − almuerzo − coaching)', 'TMO, conversación, hold y postview por llamada', '% de ocio, administrativo, baño y coaching', 'Horas de login, almuerzo y break por día'] },
+    calidad: { para: 'Seguir la nota de Sento de cada asesor semana a semana y detectar a quién reforzar.',
+        mide: ['Nota promedio por asesor y por semana (verde, amarillo, rojo según la meta)', 'Cantidad de llamadas evaluadas', 'Evolución de la nota del equipo'] },
+    nps: { para: 'Conocer qué tan satisfecho queda el cliente y si siente que se le resolvió.',
+        mide: ['NPS: % promotores (9-10) − % detractores (1-6)', 'FRC de la encuesta: % que responde que sí se resolvió (PRE2)', 'Tasa de respuesta y resultados por asesor'] },
+    desempeno: { para: 'Juntar en un solo cuadro todos los indicadores de cada asesor y ver quién cumple sus metas.',
+        mide: ['Llamadas por hora, TMO y % ocio', 'Nota de calidad, NPS y FRC', 'FRC real, % de llamadas tipificadas y puntualidad', 'Cumplimiento: indicadores en meta ÷ indicadores evaluados; ficha individual con fortalezas y oportunidades'] },
+    tipificaciones: { para: 'Entender por qué llaman los clientes y qué tan bien tipifican los asesores.',
+        mide: ['Motivos más frecuentes por cola', 'Reclamos y su tendencia', '% de llamadas tipificadas por el asesor (sin cierres automáticos del sistema)', 'Para cada motivo: recontactos, NPS, FRC y nota de Sento de esas llamadas'] },
+    recontactos: { para: 'Medir si de verdad se resuelve en el primer contacto, con lo que hace el cliente y no solo con lo que responde en la encuesta.',
+        mide: ['FRC real: % de llamadas cuyo número no vuelve a llamar en 7 días', 'Recontactos por motivo (qué temas hacen volver al cliente)', 'Recontactos por asesor', 'Comparación con el FRC de la encuesta'] },
+    adherencia: { para: 'Comparar la hora real de conexión de cada asesor con su horario programado.',
+        mide: ['% de días puntuales (con la tolerancia de Metas)', 'Entradas tarde y salidas antes, en días y minutos', 'Días programados sin conexión y días extra', 'Horas conectadas contra horas programadas y tiempo en cada estado'] },
+    detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
+        mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos'] }
+};
+function pintarAyuda(mod) {
+    const box = $('#ayuda'), a = AYUDA[mod.id];
+    if (!a) { box.innerHTML = ''; return; }
+    const cerrada = lsGet('metricas.ayuda.' + mod.id, false);
+    box.innerHTML = `<details class="ayuda" ${cerrada ? '' : 'open'}><summary><i class="fas fa-circle-info"></i> ¿Para qué sirve este módulo?</summary>
+        <div class="ayuda-b"><p>${esc(a.para)}</p><div class="ayuda-t">Qué puedes medir</div><ul>${a.mide.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`;
+    box.querySelector('details').ontoggle = (e) => lsSet('metricas.ayuda.' + mod.id, !e.target.open);
+}
+
 function pintarFiltros(mod) {
     const box = $('#filtros');
     if (!ANALISIS.has(mod.id)) { box.innerHTML = ''; return; }
     const f = S.filtros, areas = areasVisibles(), emps = empresasVisibles();
     const verEmp = emps.length > 1 && mod.id !== 'llamadas';
+    const grupo = (lbl, html, activo = false) => `<div class="fgrp ${activo ? 'activo' : ''}"><label>${lbl}</label>${html}</div>`;
+    const presetsFijos = PRESETS.filter(p => p.id !== 'custom');
     box.innerHTML = `
-        <select class="select sm" id="fPre" title="Periodo">${PRESETS.map(p => `<option value="${p.id}" ${f.preset === p.id ? 'selected' : ''}>${esc(p.lbl)}</option>`).join('')}</select>
-        <span class="range"><input type="date" id="fDe" value="${f.desde}" max="${f.hasta}"><span class="muted">a</span><input type="date" id="fHa" value="${f.hasta}" min="${f.desde}"></span>
-        <span class="seg" id="fGr">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([v, l]) => `<button data-v="${v}" class="${f.gran === v ? 'on' : ''}">${l}</button>`).join('')}</span>
-        ${areas.length > 1 ? `<select class="select sm" id="fAr" title="Área"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>` : ''}
-        ${verEmp ? `<select class="select sm" id="fEm" title="Empresa"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>` : ''}`;
+        ${grupo('Periodo', `<select class="select sm" id="fPre">${presetsFijos.map(p => `<option value="${p.id}" ${f.preset === p.id ? 'selected' : ''}>${esc(p.lbl)}</option>`).join('')}${f.preset === 'custom' ? '<option value="custom" selected>Fechas elegidas</option>' : ''}</select>`)}
+        ${grupo('Desde · Hasta', `<span class="range"><input type="date" id="fDe" value="${f.desde}" max="${f.hasta}"><span class="muted">al</span><input type="date" id="fHa" value="${f.hasta}" min="${f.desde}"></span>`)}
+        ${grupo('Agrupar gráficas por', `<span class="seg" id="fGr">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([v, l]) => `<button data-v="${v}" class="${f.gran === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
+        ${areas.length > 1 ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
+        ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
+        ${f.preset !== 'mes' || f.gran !== 'dia' || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, por día, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
+    if ($('#fReset')) $('#fReset').onclick = () => { f.preset = 'mes'; [f.desde, f.hasta] = rangoPreset('mes'); f.gran = 'dia'; if (areas.length > 1) f.area = '*'; f.emp = '*'; pintarFiltros(mod); guardarFiltros(); mostrar(); };
     const aplicar = () => { guardarFiltros(); mostrar(); };
     $('#fPre').onchange = (e) => { f.preset = e.target.value; const r = rangoPreset(f.preset); if (r) [f.desde, f.hasta] = r; pintarFiltros(mod); aplicar(); };
     const fecha = () => {
@@ -222,8 +260,8 @@ function pintarFiltros(mod) {
     };
     $('#fDe').onchange = fecha; $('#fHa').onchange = fecha;
     $('#fGr').querySelectorAll('button').forEach(b => b.onclick = () => { f.gran = b.dataset.v; pintarFiltros(mod); aplicar(); });
-    if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; aplicar(); };
-    if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; aplicar(); };
+    if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; pintarFiltros(mod); aplicar(); };
+    if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; pintarFiltros(mod); aplicar(); };
 }
 
 // ---------------------------------------------------------------------
@@ -248,7 +286,9 @@ async function mostrar() {
     const t = ++turno, el = $('#contenido');
     limpiarGraficas();
     const ult = Datos.ultimaFecha();
-    $('#crumb').textContent = ANALISIS.has(mod.id) ? `Del ${fFecha(S.filtros.desde)} al ${fFecha(S.filtros.hasta)}${ult ? ` · datos hasta el ${fFecha(ult)}` : ''}` : '';
+    const f = S.filtros, pr = PRESETS.find(p => p.id === f.preset);
+    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(f.preset !== 'custom' && pr ? pr.lbl + ' · ' : '')}del ${esc(fFecha(f.desde))} al ${esc(fFecha(f.hasta))}</b> · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}${empresasVisibles().length > 1 && mod.id !== 'llamadas' ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
+    pintarAyuda(mod);
     el.innerHTML = ANALISIS.has(mod.id) ? cargando() : '<div class="card"><div class="card-b"><div class="skeleton" style="height:300px"></div></div></div>';
     const ctx = { ...S.filtros, vigente: () => t === turno };
     try { await PAGINAS[mod.id](el, ctx); }

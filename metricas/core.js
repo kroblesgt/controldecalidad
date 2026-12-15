@@ -587,6 +587,43 @@ if (window.Chart) {
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.maintainAspectRatio = false;
     Chart.defaults.scale.grid.color = '#eef1f6';
+    // Valores sobre las gráficas: números en barras y en líneas con puntos
+    Chart.register({
+        id: 'valores',
+        afterDatasetsDraw(chart) {
+            const { ctx } = chart, horiz = chart.options.indexAxis === 'y';
+            chart.data.datasets.forEach((ds, i) => {
+                const m = chart.getDatasetMeta(i);
+                if (m.hidden || ds.etiquetas === false || /^meta/i.test(ds.label || '')) return;
+                const tipo = m.type, n = (ds.data || []).length;
+                if (tipo !== 'bar' && tipo !== 'line') return;
+                if (tipo === 'line' && (n > 31 || ds.pointRadius === 0)) return;
+                if (tipo === 'bar' && n > 40) return;
+                const eje = chart.scales[horiz ? m.xAxisID : m.yAxisID];
+                const pct = eje?.options?.max === 1;
+                const fmt = ds.fmtEtiqueta || ((v) => pct ? Math.round(v * 100) + '%' : (Number.isInteger(v) || Math.abs(v) >= 100) ? Math.round(v).toLocaleString('es-GT') : (Math.round(v * 10) / 10).toLocaleString('es-GT'));
+                ctx.save();
+                ctx.font = `600 ${n > 20 ? 9.5 : 10.5}px "Segoe UI", system-ui, sans-serif`;
+                ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
+                m.data.forEach((el, j) => {
+                    const v = ds.data[j];
+                    if (v === null || v === undefined || isNaN(v) || (tipo === 'bar' && v === 0)) return;
+                    const txt = fmt(v); let x = el.x, y = el.y;
+                    if (tipo === 'bar') {
+                        if (horiz) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; x += 4; }
+                        else if (ds.stack !== undefined && chart.options.scales?.y?.stacked) {
+                            if (Math.abs(el.base - el.y) < 14) return;
+                            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                            ctx.fillStyle = '#fff'; ctx.fillText(txt, x, (el.y + el.base) / 2); return;
+                        } else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 3; }
+                    } else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
+                    ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';
+                    ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+                });
+                ctx.restore();
+            });
+        }
+    });
 }
 export function grafica(canvas, config) {
     if (!window.Chart || !canvas) return null;
