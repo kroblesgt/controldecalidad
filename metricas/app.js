@@ -5,12 +5,13 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWith
 import { doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
     S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio, mensajeAuth,
-    MODULOS, puedeVerModulo, esAdmin, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
+    MODULOS, puedeVerModulo, esAdmin, puedeSincronizar, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
     PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache
 } from './core.js';
 import * as P from './paginas.js';
 import * as A from './admin.js';
 import { custom } from './custom.js';
+import { VERSION_DATOS } from './fuentes.js';
 
 const PAGINAS = {
     resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
@@ -233,9 +234,12 @@ const AYUDA = {
 };
 function pintarAyuda(mod) {
     const box = $('#ayuda'), a = AYUDA[mod.id];
-    if (!a) { box.innerHTML = ''; return; }
+    // Datos generados con un cálculo anterior: se pide volver a sincronizar
+    const viejo = puedeSincronizar() && Object.keys(S.manifest?.fuentes || {}).length && (S.manifest?.ultimo?.version || 0) < VERSION_DATOS;
+    const aviso = viejo ? `<div class="alert warn" style="margin-bottom:14px"><i class="fas fa-rotate"></i><div>Se corrigieron cálculos de la app. Ve a <a href="#/fuentes">Fuentes de datos</a> y pulsa <b>Sincronizar todo</b> para actualizar los datos.</div></div>` : '';
+    if (!a) { box.innerHTML = aviso; return; }
     const cerrada = lsGet('metricas.ayuda.' + mod.id, false);
-    box.innerHTML = `<details class="ayuda" ${cerrada ? '' : 'open'}><summary><i class="fas fa-circle-info"></i> ¿Para qué sirve este módulo?</summary>
+    box.innerHTML = aviso + `<details class="ayuda" ${cerrada ? '' : 'open'}><summary><i class="fas fa-circle-info"></i> ¿Para qué sirve este módulo?</summary>
         <div class="ayuda-b"><p>${esc(a.para)}</p><div class="ayuda-t">Qué puedes medir</div><ul>${a.mide.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`;
     box.querySelector('details').ontoggle = (e) => lsSet('metricas.ayuda.' + mod.id, !e.target.open);
 }

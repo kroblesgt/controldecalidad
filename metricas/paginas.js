@@ -258,7 +258,7 @@ export async function productividad(el, ctx) {
             ${card('Tendencia del equipo', `Llamadas por hora y TMO por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTend', 'lg'))}
         </div>
         ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>')}`;
-    const orden = [...filas].sort((a, b) => b.llam - a.llam).slice(0, 40);
+    const orden = [...filas].filter(f => f.llamE + f.llamS > 0).sort((a, b) => b.llam - a.llam).slice(0, 40);
     grafica(document.getElementById('gAse'), {
         type: 'bar', data: { labels: orden.map(f => f.nombre), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#93c5fd' }] },
         options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } } } }
