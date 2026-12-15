@@ -167,6 +167,10 @@ export const MODULOS = [
     { id: 'calidad', nombre: 'Notas de calidad', icon: 'fa-star-half-stroke', grupo: 'Análisis', permiso: 'notas' },
     { id: 'nps', nombre: 'NPS y FRC', icon: 'fa-face-smile', grupo: 'Análisis', permiso: 'nps' },
     { id: 'desempeno', nombre: 'Desempeño por asesor', icon: 'fa-user-check', grupo: 'Análisis', permiso: 'desempeno' },
+    { id: 'tipificaciones', nombre: 'Tipificaciones y reclamos', icon: 'fa-tags', grupo: 'Cruces', permiso: 'tipif' },
+    { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Cruces', permiso: 'tipif' },
+    { id: 'adherencia', nombre: 'Adherencia al horario', icon: 'fa-user-clock', grupo: 'Cruces', permiso: 'adherencia' },
+    { id: 'detalle', nombre: 'Detalle por llamada', icon: 'fa-magnifying-glass', grupo: 'Cruces', permiso: 'detalle' },
     { id: 'fuentes', nombre: 'Fuentes de datos', icon: 'fa-file-excel', grupo: 'Administración', sync: true },
     { id: 'asesores', nombre: 'Asesores', icon: 'fa-id-badge', grupo: 'Administración', admin: true },
     { id: 'usuarios', nombre: 'Usuarios y roles', icon: 'fa-users-gear', grupo: 'Administración', admin: true },
@@ -177,12 +181,15 @@ export const PERMISOS = [
     { id: 'productividad', nombre: 'Productividad' },
     { id: 'notas', nombre: 'Notas de calidad' },
     { id: 'nps', nombre: 'NPS y FRC' },
-    { id: 'desempeno', nombre: 'Desempeño por asesor' }
+    { id: 'desempeno', nombre: 'Desempeño por asesor' },
+    { id: 'tipif', nombre: 'Tipificaciones y recontactos', hint: 'Por asesor según su empresa; los motivos por cola solo para roles que ven todas las empresas.' },
+    { id: 'adherencia', nombre: 'Adherencia al horario' },
+    { id: 'detalle', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' }
 ];
 export const ROLES_BASE = {
-    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
-    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
-    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
+    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
+    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
+    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
 };
 export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : AREAS_BASE);
 export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);
@@ -202,7 +209,7 @@ export const puedeVerModulo = (mod) => {
     if (mod.admin) return esAdmin();
     if (mod.sync) return puedeSincronizar();
     if (!mod.permiso) return ['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(p => puede(p) && (p !== 'metricas' || todasEmpresas()));
-    if (mod.permiso === 'metricas') return puede('metricas') && todasEmpresas();
+    if (mod.permiso === 'metricas' || mod.permiso === 'detalle') return puede(mod.permiso) && todasEmpresas();
     return puede(mod.permiso);
 };
 
@@ -221,7 +228,11 @@ export const METAS = [
     { k: 'notaAmarilla', lbl: 'Nota de calidad (amarillo desde)', tipo: 'int', dir: 1, def: 90 },
     { k: 'nps', lbl: 'NPS', tipo: 'int', dir: 1, def: 60 },
     { k: 'frc', lbl: 'FRC', tipo: 'pct', dir: 1, def: 0.80 },
-    { k: 'minEncuestas', lbl: 'Encuestas mínimas para evaluar NPS de un asesor', tipo: 'int', dir: 1, def: 5 }
+    { k: 'minEncuestas', lbl: 'Encuestas mínimas para evaluar NPS de un asesor', tipo: 'int', dir: 1, def: 5 },
+    { k: 'frcReal', lbl: 'FRC real (sin recontacto en 7 días)', tipo: 'pct', dir: 1, def: 0.70 },
+    { k: 'tipificacion', lbl: '% Llamadas tipificadas', tipo: 'pct', dir: 1, def: 0.95 },
+    { k: 'puntualidad', lbl: '% Días puntuales', tipo: 'pct', dir: 1, def: 0.95 },
+    { k: 'tolerancia', lbl: 'Tolerancia de entrada (minutos)', tipo: 'int', dir: -1, def: 5 }
 ];
 export const meta = (k, area = null) => {
     const porArea = area && area !== '*' ? S.config?.metasArea?.[area]?.[k] : undefined;
@@ -282,6 +293,27 @@ export const Agg = {
         };
     },
     notas(rows) { const t = sumar(rows, ['suma', 'n']); return { ...t, nota: t.n ? t.suma / t.n : null }; },
+    /** Llamadas por asesor (cruce): atendidas, recontactos y tipificación */
+    llam(rows) {
+        const t = sumar(rows, ['at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur']);
+        return { ...t, frcReal: t.ev ? 1 - t.rec / t.ev : null, pRec: t.ev ? t.rec / t.ev : null, pTip: t.at ? t.tip / t.at : null, pRecl: t.at ? t.recl / t.at : null, durProm: t.at ? t.dur / t.at : null };
+    },
+    /** Motivos por área (cruce) */
+    tipa(rows) {
+        const t = sumar(rows, ['n', 'ev', 'rec', 'p', 'ne', 'de', 'si', 'no', 'notaS', 'notaN', 'recl']);
+        const resp = t.p + t.ne + t.de;
+        return { ...t, resp, frcReal: t.ev ? 1 - t.rec / t.ev : null, pRec: t.ev ? t.rec / t.ev : null, nps: resp ? (t.p - t.de) / resp * 100 : null,
+            frc: (t.si + t.no) ? t.si / (t.si + t.no) : null, nota: t.notaN ? t.notaS / t.notaN : null, pRecl: t.n ? t.recl / t.n : null };
+    },
+    /** Adherencia: días programados, puntualidad (con tolerancia), salidas antes, ausencias y tiempo conectado */
+    adh(rows, tol = 5) {
+        const prog = rows.filter(r => r.prog), con = prog.filter(r => !r.aus && r.ent >= 0);
+        const tardes = con.filter(r => r.tarde > tol), antes = con.filter(r => r.antes > tol);
+        const login = sumar(prog, ['login']).login, progS = sumar(prog, ['progS']).progS;
+        return { dias: prog.length, trabajados: con.length, puntuales: con.length - tardes.length, tardes: tardes.length, minTarde: tardes.reduce((s, r) => s + r.tarde, 0),
+            antes: antes.length, minAntes: antes.reduce((s, r) => s + r.antes, 0), aus: prog.filter(r => r.aus).length, extra: rows.filter(r => !r.prog && r.login > 0).length,
+            login, progS, puntualidad: con.length ? (con.length - tardes.length) / con.length : null, pConect: progS ? login / progS : null };
+    },
     nps(rows) {
         const t = sumar(rows, ['p', 'ne', 'de', 'nr', 'si', 'no']);
         const resp = t.p + t.ne + t.de;
@@ -359,7 +391,7 @@ export const Datos = {
                 if (fecha < desde || fecha > hasta) continue;
                 const r = { fecha, area: p.area, emp: p.emp || null };
                 cols.forEach((c, j) => { if (c !== 'dia') r[c] = f[j]; });
-                if (porAsesor) r.nombre = o.nombres?.[r.a] || r.a;
+                if (porAsesor || o.nombres) r.nombre = r.a ? (o.nombres?.[r.a] || r.a) : '';
                 out.push(r);
             }
         });
@@ -456,6 +488,7 @@ export const cargando = (n = 4) => `<div class="grid k4">${'<div class="card kpi
  */
 export function tabla(cont, cols, o = {}) {
     let filas = o.filas || [], orden = o.orden || null, q = '', visibles = filas;
+    const pos = new Map(filas.map((f, i) => [f, i]));
     const id = 't' + Math.random().toString(36).slice(2, 8);
     const sinAcentos = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     cont.innerHTML = `${(o.buscar || o.exportar || o.extra) ? `<div class="toolbar">
@@ -485,7 +518,8 @@ export function tabla(cont, cols, o = {}) {
             return `<td class="${cls}">${v}</td>`;
         };
         tbl.innerHTML = `<thead><tr>${cols.map(c => `<th class="${[c.cls, c.first ? 'first' : ''].filter(Boolean).join(' ')}" data-k="${esc(c.k)}" title="${esc(c.titulo || '')}">${esc(c.lbl)}${orden?.k === c.k ? `<i class="fas ${orden.dir > 0 ? 'fa-arrow-up' : 'fa-arrow-down'} si"></i>` : ''}</th>`).join('')}</tr></thead>
-            <tbody>${vis.length ? vis.map((f, i) => `<tr data-i="${filas.indexOf(f)}" class="${o.alClic ? 'click' : ''}">${cols.map(c => celda(c, f)).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:28px">${esc(o.vacio || 'Sin datos para este periodo.')}</td></tr>`}</tbody>
+            <tbody>${vis.length ? (o.filasMax ? vis.slice(0, o.filasMax) : vis).map((f) => `<tr data-i="${pos.get(f)}" class="${o.alClic ? 'click' : ''}">${cols.map(c => celda(c, f)).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:28px">${esc(o.vacio || 'Sin datos para este periodo.')}</td></tr>`}
+            ${o.filasMax && vis.length > o.filasMax ? `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:14px">Se muestran ${o.filasMax} de ${vis.length.toLocaleString('es-GT')} filas. Usa la búsqueda o exporta a Excel para verlas todas.</td></tr>` : ''}</tbody>
             ${o.total ? `<tfoot><tr>${cols.map(c => celda(c, o.total)).join('')}</tr></tfoot>` : ''}`;
         tbl.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
             const k = th.dataset.k;

@@ -30,9 +30,7 @@ const Vinc = {
     async set(id, v) { const d = await this.abrir(); if (!d) return; await new Promise(res => { try { const t = d.transaction('h', 'readwrite'); t.objectStore('h').put(v, id); t.oncomplete = res; t.onerror = res; } catch { res(); } }); },
     async del(id) { const d = await this.abrir(); if (!d) return; await new Promise(res => { try { const t = d.transaction('h', 'readwrite'); t.objectStore('h').delete(id); t.oncomplete = res; t.onerror = res; } catch { res(); } }); }
 };
-const fsAccess = () => typeof window.showOpenFilePicker === 'function';
 /** Conjuntos que produce cada fuente. */
-const CONJUNTOS = { colas: ['colas'], c20: ['c20'], prod: ['prod'], notas: ['notas'], nps: ['nps', 'npsa'] };
 
 async function cargarCatalogo() {
     const snap = await getDocs(collection(db, 'asesores'));
@@ -60,7 +58,7 @@ function actualizarCatalogo(cat, lectura, alias) {
     const tocar = (id, datos) => { const nuevo = { ...(cat.get(id) || {}), ...datos }; cat.set(id, nuevo); cambios.set(id, nuevo); };
     for (const [id, a] of lectura.asesores || []) {
         const prev = cat.get(id), p = F.prioridadOrigen(lectura.fuente, a);
-        if (!prev) { tocar(id, { id, nombre: a.nombre || id, origen: a.origen || '', origenP: p, area: F.areaDe(a.origen), empresa: 'na', activo: true, manual: {} }); continue; }
+        if (!prev) { tocar(id, { id, nombre: a.nombre || id, origen: a.origen || '', origenP: p, area: F.areaDe(a.origen), empresa: a.empresa || 'na', activo: true, manual: {} }); continue; }
         const upd = {};
         if (!prev.manual?.nombre && a.nombre && a.nombre.length > (prev.nombre || '').length) upd.nombre = a.nombre;
         if (a.origen && p >= (prev.origenP ?? 0) && (a.origen !== prev.origen || p !== prev.origenP)) {
@@ -68,6 +66,7 @@ function actualizarCatalogo(cat, lectura, alias) {
             const area = F.areaDe(a.origen);
             if (!prev.manual?.area && area !== prev.area) { upd.area = area; movidos.add(id); }
         }
+        if (a.empresa && a.empresa !== 'na' && !prev.manual?.empresa && a.empresa !== (prev.empresa || 'na')) { upd.empresa = a.empresa; movidos.add(id); }
         if (Object.keys(upd).length) tocar(id, upd);
     }
     if (lectura.fuente === 'notas') {
@@ -122,7 +121,7 @@ async function guardarPartes(dsLista, partes, meses, ui = () => {}, [p0, p1] = [
     await refrescarManifest();
     return { escritas: escribir.length, borradas: borrar.length };
 }
-const NOMBRE_DS = { prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC' };
+const NOMBRE_DS = { prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC', npsa: 'NPS por cola', colas: 'Llamadas por hora', c20: 'Servicio 20 s', det: 'Detalle por llamada', llam: 'Llamadas por asesor', tipa: 'Tipificaciones', adh: 'Adherencia' };
 /**
  * Vuelve a repartir los datos ya guardados de un conjunto por asesor (prod, notas, nps)
  * según el área, la empresa, la visibilidad y los vínculos actuales del catálogo. No necesita los Excel.
@@ -157,141 +156,195 @@ export async function reorganizar(dsLista, ui = () => {}, cat = null) {
     }
     return { escritas, borradas };
 }
-/** Lee un archivo, arma las particiones y sube a Firebase solo lo que cambió. ui(texto, porcentaje) */
-export async function sincronizar(fid, file, ui = () => {}) {
+/** Junta los datos de un lote de bases y las sube a Firebase. archivos: { idFuente: File }. ui(texto, porcentaje) */
+export async function sincronizarTodo(archivos, ui = () => {}) {
     const t0 = Date.now();
-    ui('Abriendo el archivo…', 1);
-    const lectura = await F.LECTORES[fid](file, { onProgress: async (pct, txt) => { ui(`${txt}… ${pct}%`, Math.round(pct * 0.6)); await pausa(); } });
-    if (!lectura.filas) throw new Error('El archivo no trae filas con datos. Revisa que sea el reporte correcto.');
-    ui('Actualizando el catálogo de asesores…', 62);
     const alias = S.config?.alias || {};
+    const ids = F.ORDEN.filter(id => archivos[id]);
+    if (!ids.length) throw new Error('No se reconoció ninguna base. Revisa los nombres de los archivos.');
+    // 1) Lectura (0-60 %), repartida según el tamaño de cada archivo
+    const total = ids.reduce((s, id) => s + (archivos[id].size || 1), 0);
+    let hecho = 0;
+    const lect = {};
+    for (const id of ids) {
+        const f = archivos[id], nombre = F.FUENTES.find(x => x.id === id).nombre;
+        const base = hecho / total * 60, peso = (f.size || 1) / total * 60;
+        ui(`Leyendo ${nombre}…`, Math.round(base));
+        lect[id] = await F.LECTORES[id](f, { onProgress: async (pct) => { ui(`Leyendo ${nombre}… ${pct}%`, Math.round(base + pct / 100 * peso)); await pausa(); } },
+            { tipif: lect.tipif, nps: lect.nps, notas: lect.notas });
+        hecho += f.size || 1;
+        await pausa();
+    }
+    // 2) Catálogo de asesores: primero lo que traen las bases, al final el horario (maestro)
+    ui('Actualizando el catálogo de asesores…', 61);
     const cat = await cargarCatalogo();
-    const { cambios, movidos } = actualizarCatalogo(cat, lectura, alias);
+    const cambios = new Map(), movidos = new Set();
+    const juntar = (r) => { r.cambios.forEach((v, k) => cambios.set(k, v)); r.movidos.forEach(k => movidos.add(k)); };
+    for (const id of ['prod', 'logs', 'nps', 'llamadas', 'notas']) if (lect[id]) juntar(actualizarCatalogo(cat, lect[id], alias));
+    let horario = null;
+    if (lect.horario) {
+        const lista = [...cat].filter(([id]) => !id.startsWith('n_')).map(([id, c]) => ({ id, nombre: c.nombre, area: c.area }));
+        const asesores = new Map(), dias = {}, sinVincular = [];
+        for (const h of lect.horario.lista) {
+            const id = F.emparejarNombre(h.nombre, lista, alias, F.areaDe(h.cola));
+            if (!id) { sinVincular.push(h.nombre); continue; }
+            asesores.set(id, { nombre: '', origen: h.cola, empresa: h.empresa }); dias[id] = h.dias;
+        }
+        juntar(actualizarCatalogo(cat, { fuente: 'horario', asesores }, alias));
+        horario = { dias, sinVincular, emparejados: asesores.size, total: lect.horario.lista.length };
+    }
     if (cambios.size) await guardarCatalogo(cambios);
-    ui('Preparando los datos…', 66); await pausa();
-    const regs = F.registrosDe(lectura, cat, alias);
-    const partes = [];
-    let desde = null, hasta = null;
-    for (const [ds, lista0] of Object.entries(regs)) {
-        const lista = F.POR_ASESOR.has(ds) ? lista0.filter(r => cat.get(r.a)?.activo !== false) : lista0;
-        for (const r of lista0) { if (!desde || r.f < desde) desde = r.f; if (!hasta || r.f > hasta) hasta = r.f; }
-        partes.push(...F.particionar(ds, lista, cat, r => F.areaDe(r.equipo || cat.get(r.a)?.origen || '')));
+    // 3) Horarios vigentes: se guarda una versión cada vez que cambia (la adherencia usa la versión de cada fecha)
+    const hs = await getDoc(doc(db, 'config', 'horarios'));
+    // (Firestore no acepta listas dentro de listas: cada versión guarda sus horarios como texto JSON)
+    let snaps = (hs.exists() ? (hs.data().snaps || []) : []).map(x => ({ desde: x.desde, firma: x.firma, asesores: JSON.parse(x.json || '{}') }));
+    if (horario) {
+        const firma = await hash(JSON.stringify(Object.keys(horario.dias).sort().map(k => [k, horario.dias[k]])));
+        const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Guatemala' });
+        if (!snaps.length) snaps = [{ desde: hoy.slice(0, 8) + '01', firma, asesores: horario.dias }];
+        else if (snaps[snaps.length - 1].firma !== firma) {
+            if (snaps[snaps.length - 1].desde === hoy) snaps[snaps.length - 1] = { desde: hoy, firma, asesores: horario.dias };
+            else snaps.push({ desde: hoy, firma, asesores: horario.dias });
+        }
+        await setDoc(doc(db, 'config', 'horarios'), { snaps: snaps.map(x => ({ desde: x.desde, firma: x.firma, json: JSON.stringify(x.asesores) })), sinVincular: horario.sinVincular, actualizado: ahoraIso() });
     }
-    const r = await guardarPartes(CONJUNTOS[fid], partes, new Set(partes.map(p => p.mes)), ui);
-    ui('Guardando el registro…', 97);
-    const info = { archivo: file.name, modificado: file.lastModified ? new Date(file.lastModified).toISOString() : null, sincronizado: ahoraIso(), por: S.perfil?.nombre || S.user?.email || '', filas: lectura.filas, desde, hasta, particiones: partes.length };
-    await setDoc(doc(db, 'config', 'manifest'), { fuentes: { [fid]: info } }, { merge: true });
+    // 4) Registros de cada conjunto
+    ui('Cruzando las bases…', 64); await pausa();
+    const regs = {};
+    for (const id of ['colas', 'c20', 'prod', 'nps', 'notas']) if (lect[id]) Object.assign(regs, F.registrosDe(lect[id], cat, alias));
+    const cruces = F.cruzar({ llamadas: lect.llamadas, logs: lect.logs, tipif: lect.tipif }, snaps);
+    if (lect.llamadas) { regs.det = cruces.det; regs.llam = cruces.llam; regs.tipa = cruces.tipa; }
+    if (lect.logs && snaps.length) regs.adh = cruces.adh;
+    if (lect.tipif) await setDoc(doc(db, 'config', 'dic'), { motivos: lect.tipif.motivos, actualizado: ahoraIso() });
+    // 5) Particiones y subida (66-97 %)
+    const lista = Object.keys(regs);
+    let escritas = 0, borradas = 0;
+    const rango = {};
+    for (let i = 0; i < lista.length; i++) {
+        const ds = lista[i];
+        const todos = regs[ds];
+        let desde = null, hasta = null;
+        for (const r of todos) { if (!desde || r.f < desde) desde = r.f; if (!hasta || r.f > hasta) hasta = r.f; }
+        rango[ds] = [desde, hasta];
+        const filtrados = F.POR_ASESOR.has(ds) ? todos.filter(r => cat.get(r.a)?.activo !== false) : todos;
+        const partes = F.particionar(ds, filtrados, cat, r => F.areaDe(r.equipo || cat.get(r.a)?.origen || ''));
+        const p0 = 66 + Math.round(i / lista.length * 31), p1 = 66 + Math.round((i + 1) / lista.length * 31);
+        const r = await guardarPartes([ds], partes, new Set(partes.map(p => p.mes)), (t, pct) => ui(`${NOMBRE_DS[ds] || ds}: ${t}`, pct), [p0, p1]);
+        escritas += r.escritas; borradas += r.borradas;
+    }
+    // 6) Registro de cada base
+    ui('Guardando el registro…', 98);
+    const DS_DE = { colas: ['colas'], c20: ['c20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
+    const fuentes = {};
+    for (const id of ids) {
+        const f = archivos[id], r = (DS_DE[id] || []).map(ds => rango[ds]).find(Boolean) || [null, null];
+        fuentes[id] = { archivo: f.name, modificado: f.lastModified ? new Date(f.lastModified).toISOString() : null, sincronizado: ahoraIso(),
+            por: S.perfil?.nombre || S.user?.email || '', filas: lect[id].filas, desde: r[0], hasta: r[1] };
+    }
+    const cruce = lect.llamadas ? { entrantes: lect.llamadas.filas, ...lect.llamadas.cruce } : null;
+    await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
     await refrescarManifest();
-    // Si algún asesor cambió de área, se acomodan también sus datos de los otros reportes
-    let reorg = null;
-    if (movidos.size) {
-        const otros = ['prod', 'notas', 'nps'].filter(ds => !CONJUNTOS[fid].includes(ds) && Object.values(S.manifest.parts || {}).some(p => p.ds === ds));
-        if (otros.length) reorg = await reorganizar(otros, (t, pct) => ui(t, pct), cat);
-    }
     ui('Listo', 100);
-    return { filas: lectura.filas, particiones: partes.length, escritas: r.escritas, borradas: r.borradas, asesoresNuevos: cambios.size, movidos: movidos.size, reorg, seg: Math.round((Date.now() - t0) / 1000), desde, hasta };
+    return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000) };
 }
+
+// ---------------------------------------------------------------------
+// Página «Fuentes de datos»
+// ---------------------------------------------------------------------
+const fsDir = () => typeof window.showDirectoryPicker === 'function';
+/** Archivos de Excel de la carpeta vinculada, reconocidos por nombre. Si hay dos para la misma base, el más reciente. */
+async function archivosDeCarpeta(h) {
+    const out = {}, otros = [];
+    for await (const [nombre, e] of h.entries()) {
+        if (e.kind !== 'file' || !/\.xlsx$/i.test(nombre) || nombre.startsWith('~$')) continue;
+        const id = F.identificar(nombre);
+        if (!id) { otros.push(nombre); continue; }
+        const file = await e.getFile();
+        if (!out[id] || file.lastModified > out[id].lastModified) out[id] = file;
+    }
+    return { archivos: out, otros };
+}
+const deLista = (files) => {
+    const out = {}, otros = [];
+    for (const file of files) { const id = F.identificar(file.name); if (!id) { otros.push(file.name); continue; } if (!out[id] || file.lastModified > out[id].lastModified) out[id] = file; }
+    return { archivos: out, otros };
+};
 
 export async function fuentes(el) {
     if (!puedeSincronizar()) { el.innerHTML = vacio('Sin permiso', 'Tu rol no puede sincronizar fuentes.'); return; }
-    const vinc = {};
-    for (const f of F.FUENTES) vinc[f.id] = await Vinc.get(f.id);
-    const estadoPermiso = async (v) => { if (!v?.handle) return null; try { return await v.handle.queryPermission({ mode: 'read' }); } catch { return 'denied'; } };
-    const perm = {};
-    for (const f of F.FUENTES) perm[f.id] = await estadoPermiso(vinc[f.id]);
-    const info = S.manifest?.fuentes || {};
+    const carpeta = await Vinc.get('carpeta');
+    let permiso = null;
+    if (carpeta?.handle) { try { permiso = await carpeta.handle.queryPermission({ mode: 'read' }); } catch { permiso = 'denied'; } }
+    let encontrados = null;
+    if (carpeta?.handle && permiso === 'granted') { try { encontrados = await archivosDeCarpeta(carpeta.handle); } catch (e) { console.warn(e); } }
+    const info = S.manifest?.fuentes || {}, ult = S.manifest?.ultimo;
+    const fFile = (f) => f ? `<b>${esc(f.name)}</b> · ${esc(fHora(new Date(f.lastModified).toISOString()))}` : '';
     el.innerHTML = `
-        ${fsAccess() ? '' : '<div class="alert warn"><i class="fas fa-triangle-exclamation"></i><div>Este navegador no puede dejar los archivos vinculados. Usa <b>Google Chrome</b> o <b>Microsoft Edge</b> para sincronizar con un clic; aquí tendrás que elegir el archivo cada vez.</div></div>'}
+        ${fsDir() ? '' : '<div class="alert warn"><i class="fas fa-triangle-exclamation"></i><div>Este navegador no puede dejar la carpeta vinculada. Usa <b>Google Chrome</b> o <b>Microsoft Edge</b>; aquí tendrás que elegir los archivos cada vez.</div></div>'}
         <div class="card">
-            <div class="card-h"><div><h3>Archivos de Excel</h3><div class="sub">Cada archivo se lee en tu navegador y se sube a Firebase ya resumido. Solo se suben los meses que cambiaron.</div></div>
-                <div class="tools">${fsAccess() ? '<button class="btn primary" id="syncAll"><i class="fas fa-rotate"></i> Sincronizar todo</button>' : ''}</div></div>
+            <div class="card-h"><div><h3>Carpeta de bases</h3><div class="sub">${carpeta ? `Vinculada: <b>${esc(carpeta.nombre)}</b>${permiso === 'granted' ? '' : ' · falta dar permiso de lectura'}` : 'Vincula una sola vez la carpeta donde están todas las bases (por ejemplo «Archivos 2026»).'}</div></div>
+                <div class="tools">
+                    ${fsDir() ? `<button class="btn" id="fCarpeta"><i class="fas fa-folder-open"></i> ${carpeta ? 'Cambiar carpeta' : 'Vincular carpeta'}</button>` : ''}
+                    ${carpeta && permiso !== 'granted' ? '<button class="btn" id="fPermiso"><i class="fas fa-key"></i> Dar permiso</button>' : ''}
+                    ${carpeta && permiso === 'granted' ? '<button class="btn primary" id="fSync"><i class="fas fa-rotate"></i> Sincronizar todo</button>' : ''}
+                    <label class="btn ${carpeta ? 'ghost' : 'primary'}" title="Elegir todos los archivos solo esta vez"><i class="fas fa-upload"></i> Elegir archivos<input type="file" accept=".xlsx" multiple hidden id="fArchivos"></label>
+                </div></div>
+            <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#1d4ed8;font-size:13px;margin-bottom:6px"></div><div class="bar"><span></span></div></div>
             <div class="card-b" style="padding:0">${F.FUENTES.map(f => {
-                const v = vinc[f.id], i = info[f.id], p = perm[f.id];
-                const nuevo = v?.lastModified && i?.modificado && v.lastModified > Date.parse(i.modificado) + 1000;
-                return `<div class="src" data-f="${f.id}">
-                    <div class="ico"><i class="fas fa-file-excel"></i></div>
-                    <div><h4>${esc(f.nombre)} ${v ? `<span class="chip ${p === 'granted' ? 'ok' : 'warn'}">${p === 'granted' ? 'Vinculado' : 'Vinculado · falta permiso'}</span>` : '<span class="chip">Sin vincular</span>'}</h4>
-                        <div class="meta">${esc(f.desc)} Archivo: <b>${esc(v?.nombre || info[f.id]?.archivo || f.archivo)}</b></div>
-                        <div class="meta">${i ? `Última sincronización: ${esc(fHora(i.sincronizado))} por ${esc(i.por || '—')} · ${fInt(i.filas)} filas · datos del ${esc(fFecha(i.desde))} al ${esc(fFecha(i.hasta))}` : 'Todavía no se ha sincronizado.'}</div>
-                        <div class="meta st" style="color:#1d4ed8"></div><div class="bar hidden"><span></span></div></div>
-                    <div class="acts">
-                        ${fsAccess() ? `<button class="btn sm" data-a="vincular"><i class="fas fa-link"></i> ${v ? 'Cambiar archivo' : 'Vincular archivo'}</button>` : ''}
-                        ${v && p !== 'granted' ? '<button class="btn sm" data-a="permiso"><i class="fas fa-key"></i> Dar permiso</button>' : ''}
-                        ${v ? '<button class="btn sm primary" data-a="sync"><i class="fas fa-rotate"></i> Sincronizar</button>' : ''}
-                        <label class="btn sm ${v ? 'ghost' : 'primary'}" title="Elegir el archivo solo esta vez"><i class="fas fa-upload"></i> ${v ? 'Otro archivo' : 'Elegir y sincronizar'}<input type="file" accept=".xlsx" hidden data-a="subir"></label>
-                    </div></div>`;
+                const i = info[f.id], a = encontrados?.archivos[f.id];
+                const nuevo = a && (!i?.modificado || a.lastModified > Date.parse(i.modificado) + 1000);
+                const chip = encontrados ? (a ? (nuevo ? '<span class="chip warn">Con cambios</span>' : '<span class="chip ok">Al día</span>') : '<span class="chip bad">No está en la carpeta</span>') : (i ? '<span class="chip ok">Sincronizada</span>' : '<span class="chip">Pendiente</span>');
+                return `<div class="src"><div class="ico"><i class="fas fa-file-excel"></i></div>
+                    <div><h4>${esc(f.nombre)} ${chip}</h4><div class="meta">${esc(f.desc)}</div>
+                    <div class="meta">${a ? `Archivo: ${fFile(a)}` : `Archivo esperado: ${esc(f.archivo)}`}</div>
+                    <div class="meta">${i ? `Última sincronización: ${esc(fHora(i.sincronizado))} por ${esc(i.por || '—')} · ${fInt(i.filas)} filas${i.desde ? ` · datos del ${esc(fFecha(i.desde))} al ${esc(fFecha(i.hasta))}` : ''}` : 'Todavía no se ha sincronizado.'}</div></div></div>`;
             }).join('')}</div>
         </div>
+        ${ult ? `<div class="card"><div class="card-h"><div><h3>Cruce de las bases</h3><div class="sub">Última sincronización: ${esc(fHora(ult.fecha))}</div></div></div><div class="card-b">${resumenCruce(ult)}</div></div>` : ''}
         <div class="card"><div class="card-b" style="font-size:13px;color:var(--text-2)">
-            <b>Cómo funciona.</b> Vincula cada archivo una sola vez (desde tu carpeta de OneDrive). Después, con «Sincronizar todo», la app vuelve a leerlos y sube solo lo nuevo.
-            El navegador pide permiso para leer los archivos la primera vez que sincronizas en cada sesión; si eliges «Permitir en cada visita», ya no lo volverá a pedir.
-            Los demás usuarios no necesitan los archivos: ven los datos desde Firebase.
+            <b>Cómo funciona.</b> La app lee las bases en tu navegador, las cruza (por ID de llamada, código del asesor y teléfono) y sube a Firebase solo lo que cambió. Los demás usuarios no necesitan los archivos.
+            La primera vez de cada sesión el navegador pide permiso para leer la carpeta; si eliges «Permitir en cada visita», ya no lo vuelve a pedir. Una sincronización completa tarda de 1 a 3 minutos.
+            ${encontrados?.otros?.length ? `<div style="margin-top:8px">Archivos de la carpeta que no se usan: ${esc(encontrados.otros.join(', '))}.</div>` : ''}
             <div style="margin-top:8px"><button class="link-btn" id="limpiarCache"><i class="fas fa-broom"></i> Borrar la copia local de los datos en este navegador</button></div>
         </div></div>`;
-    const ui = (fid) => {
-        const row = el.querySelector(`[data-f="${fid}"]`), st = row.querySelector('.st'), bar = row.querySelector('.bar');
-        return (txt, pct) => { st.textContent = txt; bar.classList.remove('hidden'); bar.firstElementChild.style.width = pct + '%'; };
-    };
+    const prog = $('#fProg', el), st = prog.querySelector('.st'), bar = prog.querySelector('.bar span');
+    const ui = (t, pct) => { prog.style.display = ''; st.textContent = t; bar.style.width = pct + '%'; };
     let ocupado = false;
-    const correr = async (fid, file) => {
-        if (ocupado) return toast('Espera a que termine la sincronización en curso.', 'warn');
-        ocupado = true; el.querySelectorAll('button, input').forEach(b => b.disabled = true);
+    const correr = async (lote) => {
+        if (ocupado) return; ocupado = true;
+        el.querySelectorAll('button, input').forEach(b => b.disabled = true);
         try {
-            const r = await sincronizar(fid, file, ui(fid));
-            toast(`${F.FUENTES.find(f => f.id === fid).nombre}: ${fInt(r.filas)} filas leídas, ${r.escritas} partes actualizadas en ${r.seg} s.${r.movidos ? ` ${r.movidos} asesores cambiaron de área y se acomodaron sus datos.` : ''}`, 'ok', 7000);
-            return r;
-        } catch (e) {
-            console.error(e); ui(fid)('Error: ' + (e.message || e), 0);
-            toast(`No se pudo sincronizar: ${e.message || e}`, 'error', 9000);
-            throw e;
-        } finally { ocupado = false; }
+            const faltan = F.FUENTES.filter(f => !lote.archivos[f.id]).map(f => f.nombre);
+            const r = await sincronizarTodo(lote.archivos, ui);
+            toast(`Listo: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
+        } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
+        ocupado = false; fuentes(el);
     };
-    const archivoDe = async (fid) => {
-        const v = vinc[fid];
-        if ((await v.handle.queryPermission({ mode: 'read' })) !== 'granted' && (await v.handle.requestPermission({ mode: 'read' })) !== 'granted') throw new Error('Sin permiso para leer el archivo.');
-        const file = await v.handle.getFile();
-        await Vinc.set(fid, { ...v, lastModified: file.lastModified });
-        return file;
+    const bc = $('#fCarpeta', el);
+    if (bc) bc.onclick = async () => {
+        try {
+            const h = await window.showDirectoryPicker({ id: 'bases-metricas', mode: 'read' });
+            await Vinc.set('carpeta', { handle: h, nombre: h.name, vinculado: ahoraIso() });
+            toast(`Carpeta vinculada: ${h.name}`); fuentes(el);
+        } catch (e) { if (e?.name !== 'AbortError') toast(e.message || String(e), 'error'); }
     };
-    el.querySelectorAll('[data-a]').forEach(b => {
-        const fid = b.closest('[data-f]')?.dataset.f;
-        if (b.dataset.a === 'subir') b.onchange = async () => { const file = b.files[0]; if (!file) return; try { await correr(fid, file); } catch { /* ya avisado */ } fuentes(el); };
-        else b.onclick = async () => {
-            try {
-                if (b.dataset.a === 'vincular') {
-                    const [h] = await window.showOpenFilePicker({ types: [{ description: 'Libro de Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }], multiple: false });
-                    const file = await h.getFile();
-                    await Vinc.set(fid, { handle: h, nombre: file.name, lastModified: file.lastModified, vinculado: ahoraIso() });
-                    vinc[fid] = await Vinc.get(fid);
-                    toast(`Archivo vinculado: ${file.name}`);
-                    try { await correr(fid, file); } catch { /* ya avisado */ }
-                } else if (b.dataset.a === 'permiso') {
-                    const r = await vinc[fid].handle.requestPermission({ mode: 'read' });
-                    if (r !== 'granted') toast('No se dio permiso para leer el archivo.', 'warn');
-                } else if (b.dataset.a === 'sync') {
-                    await correr(fid, await archivoDe(fid));
-                }
-            } catch (e) { if (e?.name !== 'AbortError') { console.error(e); if (!String(e.message).startsWith('No se pudo')) toast(e.message || String(e), 'error'); } }
-            fuentes(el);
-        };
-    });
-    const all = $('#syncAll', el);
-    if (all) all.onclick = async () => {
-        // Orden: primero las que traen asesores (para el catálogo), luego las demás
-        const orden = ['prod', 'nps', 'notas', 'colas', 'c20'].filter(id => vinc[id]);
-        if (!orden.length) return toast('Primero vincula los archivos.', 'warn');
-        const sinPermiso = [];
-        for (const id of orden) if ((await vinc[id].handle.queryPermission({ mode: 'read' })) !== 'granted') {
-            const r = await vinc[id].handle.requestPermission({ mode: 'read' }).catch(() => 'prompt');
-            if (r !== 'granted') sinPermiso.push(id);
-        }
-        if (sinPermiso.length) { toast(`Falta permiso para ${sinPermiso.length} archivo(s): usa «Dar permiso» en cada uno.`, 'warn', 7000); return fuentes(el); }
-        let okN = 0;
-        for (const id of orden) { try { await correr(id, await archivoDe(id)); okN++; } catch { /* se sigue con los demás */ } }
-        toast(`Sincronización terminada: ${okN} de ${orden.length} archivos.`, okN === orden.length ? 'ok' : 'warn', 6000);
-        fuentes(el);
-    };
+    const bp = $('#fPermiso', el);
+    if (bp) bp.onclick = async () => { try { const r = await carpeta.handle.requestPermission({ mode: 'read' }); if (r !== 'granted') toast('No se dio permiso para leer la carpeta.', 'warn'); } catch (e) { toast(e.message, 'error'); } fuentes(el); };
+    const bs = $('#fSync', el);
+    if (bs) bs.onclick = async () => { try { correr(await archivosDeCarpeta(carpeta.handle)); } catch (e) { toast('No se pudo leer la carpeta: ' + e.message, 'error'); } };
+    $('#fArchivos', el).onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) correr(deLista(files)); };
     $('#limpiarCache', el).onclick = async () => { await limpiarCache(); toast('Copia local borrada; los datos se volverán a descargar.'); };
+}
+const pctTxt = (a, b) => b ? `${Math.round(a / b * 1000) / 10}%` : '—';
+function resumenCruce(u) {
+    const c = u.cruce, h = u.horario;
+    return `<div class="kv">
+        ${c ? `<div class="it"><span>Llamadas entrantes</span><b>${fInt(c.entrantes)}</b></div>
+        <div class="it"><span>Con tipificación</span><b>${fInt(c.tipif)}</b><small>${pctTxt(c.tipif, c.entrantes)} de las entrantes</small></div>
+        <div class="it"><span>Con encuesta NPS</span><b>${fInt(c.nps)}</b></div>
+        <div class="it"><span>Notas de Sento ubicadas</span><b>${fInt(c.notas)}</b><small>${pctTxt(c.notas, c.sentoTotal)} de las evaluaciones</small></div>` : ''}
+        ${h ? `<div class="it"><span>Horario: asesores vinculados</span><b>${h.emparejados} de ${h.total}</b>${h.sinVincular?.length ? `<small>Sin vincular: ${esc(h.sinVincular.join(', '))}. Vincúlalos en «Asesores».</small>` : ''}</div>` : ''}
+    </div>`;
 }
 
 // =====================================================================
@@ -434,7 +487,7 @@ export async function asesores(el) {
         } catch (e) { console.error(e); toast('No se pudo guardar: ' + e.message, 'error'); }
     };
     /** Reparte otra vez los datos ya guardados según el catálogo (sin volver a leer los Excel). */
-    const aplicarADatos = async (inicio, conjuntos = ['prod', 'notas', 'nps']) => {
+    const aplicarADatos = async (inicio, conjuntos = ['prod', 'notas', 'nps', 'llam', 'adh']) => {
         const b = $('#aguardar', el);
         el.querySelectorAll('button, input, select').forEach(x => x.disabled = true);
         try {
@@ -462,6 +515,24 @@ export async function asesores(el) {
         });
     };
     pintar(); marcar();
+    // Nombres del horario que no se pudieron unir con un código de Neotel
+    const hsnap = await getDoc(doc(db, 'config', 'horarios')).catch(() => null);
+    const pend = ((hsnap?.exists() ? hsnap.data().sinVincular : []) || []).filter(n => !(S.config?.alias || {})[F.slug(n)]);
+    if (pend.length) {
+        const opciones = cat.filter(x => !x.id.startsWith('n_')).map(x => `<option value="${esc(x.id)}">${esc(x.nombre)} · ${esc(x.id)} · ${esc(nombreArea(x.area))}</option>`).join('');
+        el.insertAdjacentHTML('afterbegin', `<div class="card" id="hpend"><div class="card-h"><div><h3>Horario: nombres sin vincular</h3><div class="sub">El horario usa nombres cortos; indica qué asesor de Neotel es cada uno. Se aplica en la siguiente sincronización.</div></div></div>
+            <div class="card-b" style="padding-top:0">${pend.map((n, i) => `<div class="toolbar" data-h="${i}"><b style="min-width:200px">${esc(n)}</b><select class="select sm" style="max-width:420px"><option value="">Elegir asesor…</option>${opciones}</select><button class="btn sm">Vincular</button></div>`).join('')}</div></div>`);
+        el.querySelectorAll('#hpend [data-h]').forEach(row => {
+            const n = pend[Number(row.dataset.h)];
+            row.querySelector('button').onclick = async () => {
+                const destino = row.querySelector('select').value; if (!destino) return toast('Elige el asesor.', 'warn');
+                const aliasNuevo = { ...(S.config?.alias || {}), [F.slug(n)]: destino };
+                await setDoc(doc(db, 'config', 'general'), { alias: aliasNuevo }, { merge: true });
+                S.config = { ...(S.config || {}), alias: aliasNuevo };
+                row.remove(); toast(`${n} quedó vinculado. Se aplicará en la siguiente sincronización.`);
+            };
+        });
+    }
 }
 
 // =====================================================================
@@ -645,13 +716,23 @@ export async function metas(el) {
 // =====================================================================
 // PRIMER USO: roles y configuración iniciales
 // =====================================================================
+/** Versión 2: agrega los módulos de cruces a los roles base que ya existían. */
+export async function migrar() {
+    const b = writeBatch(db);
+    for (const [id, r] of Object.entries(ROLES_BASE)) {
+        const sn = await getDoc(doc(db, 'roles', id));
+        if (sn.exists()) b.update(doc(db, 'roles', id), { modulos: [...new Set([...(sn.data().modulos || []), ...r.modulos.filter(m => ['tipif', 'adherencia', 'detalle'].includes(m))])] });
+    }
+    b.set(doc(db, 'config', 'general'), { version: 2 }, { merge: true });
+    await b.commit();
+}
 /** Crea solo lo que falte: roles base, configuración general y registro de datos. */
 export async function sembrarInicio() {
     const [g, m, rs] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest')), getDocs(collection(db, 'roles'))]);
     if (g.exists() && m.exists() && rs.size) return;
     const b = writeBatch(db);
     if (!rs.size) for (const [id, r] of Object.entries(ROLES_BASE)) b.set(doc(db, 'roles', id), r);
-    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {} });
+    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {}, version: 2 });
     if (!m.exists()) b.set(doc(db, 'config', 'manifest'), { parts: {}, fuentes: {} });
     await b.commit();
 }

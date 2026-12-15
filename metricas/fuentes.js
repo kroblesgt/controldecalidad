@@ -76,13 +76,23 @@ export const XlsxStream = {
             shared = [];
             const e = entries['xl/sharedStrings.xml'];
             if (!e) return shared;
-            const xml = await XlsxStream.text(file, e);
-            const re = /<si>([\s\S]*?)<\/si>/g; let m;
-            while ((m = re.exec(xml))) {
-                const inner = m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
-                let t = ''; const rt = /<t\b[^>]*>([\s\S]*?)<\/t>/g; let k;
-                while ((k = rt.exec(inner))) t += k[1];
-                shared.push(XlsxStream.unesc(t));
+            // Se lee por partes: en las bases grandes este archivo pasa de 100 MB
+            const reader = (await XlsxStream.stream(file, e)).getReader();
+            const rt = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+            let buf = '';
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (value) buf += value;
+                let pos = 0, a, b;
+                while ((a = buf.indexOf('<si', pos)) !== -1 && (b = buf.indexOf('</si>', a)) !== -1) {
+                    const inner = buf.slice(a, b).replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
+                    let t = '', k; rt.lastIndex = 0;
+                    while ((k = rt.exec(inner))) t += k[1];
+                    shared.push(t.indexOf('&') === -1 ? t : XlsxStream.unesc(t));
+                    pos = b + 5;
+                }
+                buf = buf.slice(pos);
+                if (done) break;
             }
             return shared;
         };
@@ -292,13 +302,29 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 // Fuentes
 // ---------------------------------------------------------------------
+/** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 export const FUENTES = [
-    { id: 'colas', nombre: 'Llamadas por hora', archivo: 'Colas por horario 2026.xlsx', desc: 'Entrantes, atendidas, servicio (15 s) y abandono por cola y hora.' },
-    { id: 'c20', nombre: 'Servicio a 20 segundos', archivo: 'Métricas 20S - 2026.xlsx', desc: 'Nivel de servicio a 20 segundos por cola y día.' },
-    { id: 'prod', nombre: 'Productividad', archivo: 'Productividad 2026.xlsx', desc: 'Login, estados, llamadas y TMO por asesor y día.' },
-    { id: 'notas', nombre: 'Notas de calidad (Sento)', archivo: 'Resultados de calidad Sento.xlsx', desc: 'Calificación Sento AI de cada llamada evaluada.' },
-    { id: 'nps', nombre: 'NPS y FRC', archivo: 'NPS 2026.xlsx', desc: 'Encuestas de NPS y resolución en primer contacto.' }
+    { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
+    { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
+    { id: 'tipif', nombre: 'Tipificaciones y reclamos', archivo: 'Base tipificaciones y Reclamos 2026.xlsx', prueba: n => /tipificacion/.test(n), desc: 'Categoría y motivo de cada llamada.' },
+    { id: 'nps', nombre: 'NPS y FRC', archivo: 'Base NPS y FRC 2026.xlsx', prueba: n => /\bnps\b/.test(n), desc: 'Encuesta de cada llamada (PRE1 y PRE2).' },
+    { id: 'notas', nombre: 'Resultados de calidad Sento', archivo: 'Base Resultados de calidad Sento.xlsx', prueba: n => /sento/.test(n), desc: 'Calificación Sento AI de cada llamada evaluada.' },
+    { id: 'prod', nombre: 'Productividad', archivo: 'Base Productividad 2026.xlsx', prueba: n => /productividad/.test(n), desc: 'Login, estados, llamadas y TMO por asesor.' },
+    { id: 'logs', nombre: 'Logs de estados', archivo: 'Base Logs 2026.xlsx', prueba: n => /\blogs?\b/.test(n), desc: 'Conexión y estados de cada asesor; con el horario da la adherencia.' },
+    { id: 'colas', nombre: 'Métrica por hora 15 s', archivo: 'Base Metrica por Hora 15s 2026.xlsx', prueba: n => /por hora 15|colas por horario/.test(n), desc: 'Entrantes, atendidas, servicio y abandono por cola y hora.' },
+    { id: 'c20', nombre: 'Métrica 20 s', archivo: 'Base Metrica 20s 2026.xlsx', prueba: n => /metricas? 20 ?s/.test(n) && !/hora/.test(n), desc: 'Nivel de servicio a 20 s por cola y día.' }
 ];
+/** Archivos que se reconocen pero no hacen falta. */
+export const IGNORADAS = [
+    { prueba: n => /metricas? 15 ?s/.test(n) && !/hora/.test(n), motivo: 'El detalle por hora de 15 s ya trae lo mismo.' },
+    { prueba: n => /por hora 20 ?s/.test(n), motivo: 'Por ahora no se usa (el servicio a 20 s se toma por día).' }
+];
+export const identificar = (nombreArchivo) => {
+    const n = norm(nombreArchivo).replace(/\.xlsx?$/, '');
+    return FUENTES.find(f => f.prueba(n))?.id || null;
+};
+/** Orden de lectura: el maestro primero; las bases por llamada antes de Llamadas, que las cruza. */
+export const ORDEN = ['horario', 'prod', 'logs', 'colas', 'c20', 'tipif', 'nps', 'notas', 'llamadas'];
 
 const progreso = (op, txt) => async (pct) => { if (op?.onProgress) await op.onProgress(pct, txt); };
 
@@ -338,8 +364,8 @@ export async function leerColas(file, op = {}) {
 /** Métricas 20S: hoja "BD". Clave fecha|área → [tot, at, ns20, abN] */
 export async function leer20s(file, op = {}) {
     const libro = await XlsxStream.open(file);
-    const hoja = hojaCon(libro, ['BD', 'BDMétricas']);
-    if (!hoja) throw new Error('No encontré la hoja "BD".');
+    const hoja = hojaCon(libro, ['BD', 'BDMétricas', 'Base Metrica 20S'], n => /20 ?s|base/i.test(n));
+    if (!hoja) throw new Error('No encontré la hoja de datos del servicio a 20 s.');
     const datos = new Map(); let C = null, filas = 0;
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
@@ -362,14 +388,14 @@ export async function leer20s(file, op = {}) {
 /** Campos de productividad por asesor y día (en este orden se guardan). */
 export const PROD_CAMPOS = [
     // [campo, encabezado, ¿última columna con ese nombre?, tipo]
-    ['llam', 'Llamadas Conectadas', true, 'n'],
+    ['llam', ['Llamadas Conectadas', 'Llamadas Conectadas (Entrante)'], true, 'n'],
     ['llamE', 'Llamadas Conectadas (Entrante)', false, 'n'],
     ['llamS', 'Llamadas Conectadas (Saliente)', false, 'n'],
     ['noConS', 'Llamadas No Conectadas (Saliente)', false, 'n'],
     ['perdE', 'Llamadas Perdidas en Ringing (Entrante)', false, 'n'],
-    ['login', 'Login', true, 't'],
-    ['ocio', 'Ocio', true, 't'],
-    ['admin', 'Administrativo', true, 't'],
+    ['login', ['Login', 'Tiempo de Login'], true, 't'],
+    ['ocio', ['Ocio', 'Tiempo Ocioso'], true, 't'],
+    ['admin', ['Administrativo', 'Tiempo administrativo'], true, 't'],
     ['almuerzo', 'Almuerzo', true, 't'],
     ['bano', 'Baño', true, 't'],
     ['coaching', 'Coaching', true, 't'],
@@ -388,8 +414,11 @@ export const PROD_CAMPOS = [
 /** Productividad: hoja "Base Productividad" (filas "Total" de cada día) y hoja "Datos" (área de cada asesor). */
 export async function leerProd(file, op = {}) {
     const libro = await XlsxStream.open(file);
-    const hoja = hojaCon(libro, ['Base Productividad'], n => /productividad/i.test(n));
-    if (!hoja) throw new Error('No encontré la hoja "Base Productividad".');
+    const hoja = hojaCon(libro, ['Base Productividad'], n => /productividad/i.test(n)) || libro.sheetNames[0];
+    if (!hoja) throw new Error('No encontré la hoja de productividad.');
+    // Base nueva: una fila por asesor y hora (sin filas "Total" ni columna "Usuario #")
+    let H0 = []; await libro.rows(hoja, (r) => { H0 = r.map(norm); return false; });
+    const horaria = columna(H0, 'Usuario #', true) === -1;
     const asesores = new Map();   // id → { nombre, origen }
     const hojaDatos = hojaCon(libro, ['Datos']);
     if (hojaDatos) {
@@ -411,16 +440,16 @@ export async function leerProd(file, op = {}) {
             C = { id: columna(H, 'Usuario #', true), usuario: columna(H, 'Usuario'), cola: columna(H, 'Cola', true),
                 fecha: columna(H, 'Fecha 2', true), fecha2: columna(H, 'Fecha'), rango: columna(H, 'Rango Horario') };
             if (C.fecha === -1) C.fecha = C.fecha2;
-            exigir({ 'Usuario #': C.id, Fecha: C.fecha, 'Rango Horario': C.rango }, hoja);
+            exigir(horaria ? { Usuario: C.usuario, Fecha: C.fecha } : { 'Usuario #': C.id, Fecha: C.fecha, 'Rango Horario': C.rango }, hoja);
             PROD_CAMPOS.forEach(([f, col, last], i) => { ci[i] = columna(H, col, last); });
             if (ci[0] === -1 || ci[5] === -1) throw new Error(`En la hoja "${hoja}" faltan las columnas "Llamadas Conectadas" o "Login".`);
             return;
         }
-        if (String(r[C.rango] ?? '').trim() !== 'Total') return;
-        const id = String(r[C.id] ?? '').trim(); if (!/^\d{3,6}$/.test(id)) return;
+        if (!horaria && String(r[C.rango] ?? '').trim() !== 'Total') return;
+        const id = horaria ? idDe(r[C.usuario]) : String(r[C.id] ?? '').trim(); if (!id || !/^\d{3,6}$/.test(id)) return;
         const f = fechaIso(r[C.fecha]) || fechaIso(r[C.fecha2]); if (!f) return;
-        const login = secs(r[ci[5]]); if (login <= 0) return;
-        filas++;
+        const login = secs(r[ci[5]]); if (login <= 0 && !num(r[ci[0]])) return;
+        if (!datos.has(`${id}|${f}`)) filas++;
         const v = PROD_CAMPOS.map(([, , , tipo], i) => ci[i] === -1 ? 0 : tipo === 'n' ? num(r[ci[i]]) : Math.round(secs(r[ci[i]])));
         const k = `${id}|${f}`, prev = datos.get(k);
         if (prev) v.forEach((x, i) => { prev[i] = PROD_CAMPOS[i][0] === 'tmo' ? Math.max(prev[i], x) : prev[i] + x; });
@@ -428,8 +457,12 @@ export async function leerProd(file, op = {}) {
         const o = asesores.get(id), cola = C.cola !== -1 ? limpio(r[C.cola]) : '';
         if (!o) asesores.set(id, { nombre: nombreDe(r[C.usuario]), origen: cola, datos: false });
         else if (cola && (!o.origen || norm(o.origen) === 'pendiente')) { o.origen = cola; o.datos = false; }
-    }, { quick: { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
-    return { fuente: 'prod', datos, asesores, filas };
+    }, { quick: horaria ? null : { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
+    // TMO del día = tiempo de atención entrante ÷ llamadas entrantes (cuando la base no lo trae)
+    const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'atenE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
+    if (horaria || ci[iT] === -1) for (const v of datos.values()) v[iT] = v[iL] > 0 ? Math.round(v[iA] / v[iL]) : 0;
+    for (const [k, v] of datos) if (v[5] <= 0) datos.delete(k);
+    return { fuente: 'prod', datos, asesores, filas: datos.size };
 }
 
 /** Notas de calidad (Sento): hoja "BD llamadas". Clave nombre|fecha → [suma, cantidad] */
@@ -437,12 +470,13 @@ export async function leerNotas(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['BD llamadas'], n => /bd/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "BD llamadas".');
-    const datos = new Map(), equipos = new Map(); let C = null, filas = 0;
+    const datos = new Map(), equipos = new Map(), porLlamada = new Map(); let C = null, filas = 0;
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
-            C = { equipo: columna(H, 'Equipo'), agente: columna(H, 'Agente'), fecha: columna(H, 'Fecha y hora'), nota: columna(H, 'Calificación Sento AI') };
-            exigir(C, hoja); return;
+            C = { equipo: columna(H, 'Equipo'), agente: columna(H, 'Agente'), fecha: columna(H, 'Fecha y hora'), nota: columna(H, 'Calificación Sento AI'),
+                archivo: columna(H, 'Nombre de archivo'), linea: columna(H, 'Línea cliente') };
+            exigir({ Equipo: C.equipo, Agente: C.agente, 'Fecha y hora': C.fecha, 'Calificación Sento AI': C.nota }, hoja); return;
         }
         const nota = Number(r[C.nota]); if (r[C.nota] === undefined || r[C.nota] === '' || isNaN(nota)) return;
         const f = fechaIso(r[C.fecha]); if (!f) return;
@@ -450,12 +484,20 @@ export async function leerNotas(file, op = {}) {
         filas++;
         const k = `${nombre}|${f}`, v = datos.get(k) || [0, 0];
         v[0] += nota; v[1]++; datos.set(k, v);
+        // Archivo "AAAAMMDD-HHMMSS-<agente>-<teléfono>": sirve para ubicar la llamada evaluada
+        const pa = String(C.archivo !== -1 ? r[C.archivo] ?? '' : '').split('-');
+        if (pa.length >= 4 && /^\d{8}$/.test(pa[0]) && /^\d{6}$/.test(pa[1])) {
+            const tel = soloDigitos(C.linea !== -1 && r[C.linea] !== undefined && r[C.linea] !== '' ? r[C.linea] : pa[3]);
+            const kk = `${pa[2]}|${tel}|${pa[0]}`, l = porLlamada.get(kk) || [];
+            l.push([Number(pa[1].slice(0, 2)) * 3600 + Number(pa[1].slice(2, 4)) * 60 + Number(pa[1].slice(4, 6)), nota]);
+            porLlamada.set(kk, l);
+        }
         const eq = limpio(r[C.equipo]);
         if (eq) { const e = equipos.get(nombre) || {}; e[eq] = (e[eq] || 0) + 1; equipos.set(nombre, e); }
     }, { onProgress: progreso(op, 'Leyendo notas de calidad') });
     // Equipo más frecuente de cada asesor
     const equipo = new Map([...equipos].map(([n, e]) => [n, Object.entries(e).sort((a, b) => b[1] - a[1])[0][0]]));
-    return { fuente: 'notas', datos, equipo, filas };
+    return { fuente: 'notas', datos, equipo, porLlamada, filas };
 }
 
 /** NPS y FRC: hoja "Base". Por asesor (clave id|fecha) y por área de la encuesta (clave área|fecha) → [prom, neutros, detract, sinResp, seResuelve, noSeResuelve] */
@@ -463,18 +505,28 @@ export async function leerNps(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['Base'], n => /base/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "Base".');
-    const datos = new Map(), porArea = new Map(), asesores = new Map(); let C = null, filas = 0;
+    const datos = new Map(), porArea = new Map(), asesores = new Map(), porLlamada = new Map(); let C = null, filas = 0, nueva = false;
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
-            C = { fecha: columna(H, 'FECHA_INICIO_LLAMADA'), agente: columna(H, 'AGENTE'), cola: columna(H, 'Cola'),
+            C = { fecha: columna(H, 'FECHA_INICIO_LLAMADA'), agente: columna(H, 'AGENTE'), cola: columna(H, ['Cola', 'AREA']),
                 p: columna(H, 'Promotor'), ne: columna(H, 'Neutro'), de: columna(H, 'Detractor'), nr: columna(H, 'No Responde'),
-                si: columna(H, 'SE Resuelve'), no: columna(H, 'No se Resuelve') };
-            exigir(C, hoja); return;
+                si: columna(H, 'SE Resuelve'), no: columna(H, 'No se Resuelve'),
+                pre1: columna(H, 'PRE1'), pre2: columna(H, 'PRE2'), id: columna(H, 'IDLLAMADA') };
+            nueva = C.pre1 !== -1;
+            exigir(nueva ? { FECHA_INICIO_LLAMADA: C.fecha, AGENTE: C.agente, PRE1: C.pre1, PRE2: C.pre2 }
+                : { FECHA_INICIO_LLAMADA: C.fecha, AGENTE: C.agente, Cola: C.cola, Promotor: C.p, Neutro: C.ne, Detractor: C.de, 'No Responde': C.nr, 'SE Resuelve': C.si, 'No se Resuelve': C.no }, hoja);
+            return;
         }
         const f = fechaIso(r[C.fecha]); if (!f) return;
         filas++;
-        const x = [num(r[C.p]), num(r[C.ne]), num(r[C.de]), num(r[C.nr]), num(r[C.si]), num(r[C.no])];
+        let x;
+        if (nueva) {
+            // PRE1: 1 a 10 (9-10 promotor, 7-8 neutro, 1-6 detractor); PRE2: 1 = se resolvió, 2 = no
+            const p1 = Number(r[C.pre1]), p2 = Number(r[C.pre2]), ok1 = r[C.pre1] !== '' && !isNaN(p1);
+            x = [ok1 && p1 >= 9 ? 1 : 0, ok1 && p1 >= 7 && p1 < 9 ? 1 : 0, ok1 && p1 < 7 ? 1 : 0, ok1 ? 0 : 1, p2 === 1 ? 1 : 0, p2 === 2 ? 1 : 0];
+            if (C.id !== -1) porLlamada.set(String(r[C.id] ?? '').trim(), (ok1 ? p1 : 0) * 10 + (p2 === 1 || p2 === 2 ? p2 : 0));
+        } else x = [num(r[C.p]), num(r[C.ne]), num(r[C.de]), num(r[C.nr]), num(r[C.si]), num(r[C.no])];
         const area = areaDe(r[C.cola]);
         const ka = `${area}|${f}`, va = porArea.get(ka) || [0, 0, 0, 0, 0, 0];
         x.forEach((y, i) => { va[i] += y; }); porArea.set(ka, va);
@@ -488,10 +540,238 @@ export async function leerNps(file, op = {}) {
     }, { onProgress: progreso(op, 'Leyendo encuestas NPS') });
     // Área de cada asesor: la cola donde más encuestas tuvo
     for (const a of asesores.values()) { a.origen = Object.entries(a.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || ''; delete a.colas; }
-    return { fuente: 'nps', datos, porArea, asesores, filas };
+    return { fuente: 'nps', datos, porArea, asesores, porLlamada, filas };
 }
 
-export const LECTORES = { colas: leerColas, c20: leer20s, prod: leerProd, notas: leerNotas, nps: leerNps };
+// ---------------------------------------------------------------------
+// Bases nuevas: horario, logs, tipificaciones y llamadas (cruces por ID de llamada)
+// ---------------------------------------------------------------------
+export const soloDigitos = (v) => String(v ?? '').replace(/\D/g, '');
+/** "2026-01-22 12:21:48.907" o número de serie → { f:"AAAA-MM-DD", s: segundos del día } */
+export const fechaHora = (v) => {
+    if (typeof v === 'number') { const f = serialToIso(v); if (!f) return null; return { f, s: Math.round((v - Math.floor(v)) * 86400) }; }
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(v ?? '').trim());
+    if (!m) return null;
+    return { f: `${m[1]}-${m[2]}-${m[3]}`, s: Number(m[4]) * 3600 + Number(m[5]) * 60 + Number(m[6] || 0) };
+};
+const DIA0 = Date.UTC(2024, 0, 1) / 1000;
+/** Segundos desde 2024 (para comparar llamadas de distintos días). */
+const absoluto = (fh) => fh ? (Date.UTC(+fh.f.slice(0, 4), +fh.f.slice(5, 7) - 1, +fh.f.slice(8, 10)) / 1000 - DIA0 + fh.s) : null;
+/** Número de cola de Neotel → nombre del área */
+export const COLA_NOMBRE = { 2: 'Oficinas Centrales', 3: 'Transporte', 4: 'E-Commerce', 5: 'Servicio Técnico', 6: 'Teki', 11: 'Viajes MAX' };
+export const areaCola = (n) => areaDe(COLA_NOMBRE[n] || '');
+export const SUB_ESTADOS = ['Atendida', 'Sonó sin contestar', 'Abandonada en cola', 'Abandonada', 'Marcando'];
+const empresaDe = (v) => { const t = norm(v); return t.includes('pronto') ? 'pronto' : t.includes('distelsa') ? 'distelsa' : 'na'; };
+
+/** Horario de personal: una fila por asesor; por día Entrada, Salida, inicio y fin de almuerzo (minutos del día). */
+export async function leerHorario(file, op = {}) {
+    const libro = await XlsxStream.open(file);
+    const hoja = libro.sheetNames[0];
+    const filasX = [];
+    await libro.rows(hoja, (r) => { filasX.push(r); });
+    const iH = filasX.findIndex(r => { const H = (r || []).map(norm); return H.includes('agente') && H.includes('empresa'); });
+    if (iH === -1) throw new Error('En el horario faltan las columnas «Agente» y «Empresa».');
+    const H = filasX[iH].map(norm), D = (filasX[iH - 1] || []).map(norm);
+    const C = { cola: H.indexOf('cola'), emp: H.indexOf('empresa'), ag: H.indexOf('agente') };
+    const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
+    const ini = DIAS.map(d => D.indexOf(d));
+    // Si la fila de los días no está, se toma cada «Entrada» en orden
+    if (ini.some(i => i === -1)) { let k = 0; H.forEach((h, i) => { if (h === 'entrada' && k < 7) ini[k++] = i; }); }
+    const min = (v) => { if (v === undefined || v === null || v === '') return null; const s = secs(v); return s > 0 || /^0?0:00/.test(String(v)) ? Math.round(s / 60) : null; };
+    const lista = [];
+    for (const r of filasX.slice(iH + 1)) {
+        const nombre = limpio(r?.[C.ag]); if (!nombre) continue;
+        const dias = ini.map(i => {
+            if (i === -1) return null;
+            const e = min(r[i]), s = min(r[i + 1]);
+            if (e === null || s === null || s <= e) return null;
+            const ai = min(r[i + 2]), af = min(r[i + 3]);
+            return [e, s, ai !== null && af !== null && af > ai ? ai : -1, ai !== null && af !== null && af > ai ? af : -1];
+        });
+        lista.push({ nombre, cola: limpio(r[C.cola]), empresa: empresaDe(r[C.emp]), dias });
+    }
+    if (op.onProgress) await op.onProgress(100, 'Leyendo horario');
+    return { fuente: 'horario', lista, filas: lista.length };
+}
+
+/** Logs de estados: por asesor y día, primera conexión, última desconexión y tiempo en cada estado. */
+const ESTADO_CAMPO = (t) => /login/.test(t) ? 'login' : /admin/.test(t) ? 'admin' : /bano/.test(t) ? 'bano' : /almuerzo/.test(t) ? 'alm'
+    : /descanso/.test(t) ? 'desc' : /coaching/.test(t) ? 'coach' : /rrss|redes/.test(t) ? 'rrss' : /test/.test(t) ? 'test' : null;
+export async function leerLogs(file, op = {}) {
+    const libro = await XlsxStream.open(file);
+    const hoja = hojaCon(libro, ['Base'], n => /base|log/i.test(n)) || libro.sheetNames[0];
+    const datos = new Map(), asesores = new Map(); let C = null, filas = 0;
+    await libro.rows(hoja, (r, n) => {
+        if (n === 1) {
+            const H = r.map(norm);
+            C = { id: columna(H, 'ID Agente'), ag: columna(H, 'Agente'), ini: columna(H, 'Inicio'), fin: columna(H, 'Fin'), dur: columna(H, ['Duración', 'Duracion']), est: columna(H, 'Estado') };
+            exigir(C, hoja); return;
+        }
+        const id = String(r[C.id] ?? '').trim(); if (!/^\d{3,6}$/.test(id)) return;
+        const a = fechaHora(r[C.ini]); if (!a) return;
+        const campo = ESTADO_CAMPO(norm(String(r[C.est] ?? '').replace(/^\s*\d+\s*-\s*/, ''))); if (!campo) return;
+        const b = fechaHora(r[C.fin]);
+        filas++;
+        const k = `${id}|${a.f}`;
+        const v = datos.get(k) || { ent: null, sal: null, login: 0, admin: 0, bano: 0, alm: 0, desc: 0, coach: 0, rrss: 0, test: 0 };
+        v[campo] += Math.round(secs(r[C.dur]));
+        if (campo === 'login') {
+            const ent = Math.floor(a.s / 60), sal = b && b.f === a.f ? Math.floor(b.s / 60) : null;
+            if (v.ent === null || ent < v.ent) v.ent = ent;
+            if (sal !== null && (v.sal === null || sal > v.sal)) v.sal = sal;
+        }
+        datos.set(k, v);
+        if (!asesores.has(id)) asesores.set(id, { nombre: nombreDe(r[C.ag]), origen: '' });
+    }, { onProgress: progreso(op, 'Leyendo logs de estados') });
+    return { fuente: 'logs', datos, asesores, filas };
+}
+
+/** Tipificaciones: motivo de cada llamada (ID de llamada) y reclamos. */
+export async function leerTipif(file, op = {}) {
+    const libro = await XlsxStream.open(file);
+    const hoja = libro.sheetNames[0];
+    const porLlamada = new Map(), reclamos = new Set(), idx = new Map(), motivos = []; let C = null, filas = 0;
+    await libro.rows(hoja, (r, n) => {
+        if (n === 1) {
+            const H = r.map(norm);
+            C = { cat: columna(H, ['Categoria', 'Categoría']), sub: columna(H, ['Sub Categoria', 'Sub Categoría']), mot: columna(H, 'Motivo'), id: columna(H, 'ID Llamada') };
+            exigir(C, hoja); return;
+        }
+        const cat = limpio(r[C.cat]); if (!cat) return;
+        const id = String(r[C.id] ?? '').trim(); if (!id) return;
+        filas++;
+        if (norm(cat) === 'reclamo') reclamos.add(id);
+        if (porLlamada.has(id)) return;   // se queda la primera tipificación de la llamada
+        const etiqueta = [cat, limpio(r[C.sub]), limpio(r[C.mot])].filter(Boolean).join(' › ');
+        let i = idx.get(etiqueta);
+        if (i === undefined) { i = motivos.length; motivos.push(etiqueta); idx.set(etiqueta, i); }
+        porLlamada.set(id, i);
+    }, { onProgress: progreso(op, 'Leyendo tipificaciones') });
+    return { fuente: 'tipif', porLlamada, reclamos, motivos, filas };
+}
+
+/**
+ * Llamadas por agente: solo las entrantes. Se cruza cada llamada con su tipificación y su encuesta (ID de llamada)
+ * y con su nota de Sento (asesor + teléfono + día, a menos de 10 minutos). También se marcan los recontactos:
+ * el mismo teléfono vuelve a llamar entre 2 minutos y 7 días después de colgar.
+ * ctx: { tipif, nps, notas } (lecturas ya hechas)
+ */
+export async function leerLlamadas(file, op = {}, ctx = {}) {
+    const libro = await XlsxStream.open(file);
+    const hoja = hojaCon(libro, ['Base'], n => /base/i.test(n)) || libro.sheetNames[0];
+    const L = { id: [], f: [], t: [], ini: [], fin: [], a: [], ani: [], cola: [], sub: [], dur: [], mot: [], recl: [], nps: [], nota: [], rec: [] };
+    const asesores = new Map(), usadas = new Set(); let C = null, filas = 0, maxAbs = 0;
+    const T = ctx.tipif, N = ctx.nps, S = ctx.notas;
+    const SUB = { agent: 0, ringing: 1, queued: 2, '': 3, dialing: 4 };
+    await libro.rows(hoja, (r, n) => {
+        if (n === 1) {
+            const H = r.map(norm);
+            C = { id: columna(H, 'IDLLAMADA'), us: columna(H, 'USUARIO'), cola: columna(H, 'COLA'), sub: columna(H, 'SUB_ESTADO'), ani: columna(H, 'ANI_TELEFONO'),
+                ini: columna(H, 'INICIO'), fin: columna(H, 'FIN'), dur: columna(H, 'DURACION_AGENTE'), dir: columna(H, 'DIRECCION') };
+            exigir(C, hoja); return;
+        }
+        if (norm(r[C.dir]) !== 'entrante') return;
+        const a0 = fechaHora(r[C.ini]); if (!a0) return;
+        filas++;
+        const id = String(r[C.id] ?? '').trim(), ag = idDe(r[C.us]) || '', ani = soloDigitos(r[C.ani]), cola = num(r[C.cola]);
+        const sub = SUB[norm(r[C.sub])] ?? 3;
+        const ini = absoluto(a0), fh = fechaHora(r[C.fin]), fin = fh ? absoluto(fh) : ini;
+        if (ini > maxAbs) maxAbs = ini;
+        let nota = -1;
+        if (S && ag && ani) {
+            const l = S.porLlamada.get(`${ag}|${ani}|${a0.f.replace(/-/g, '')}`);
+            if (l) for (let j = 0; j < l.length; j++) { const kk = `${ag}|${ani}|${a0.f}|${j}`; if (!usadas.has(kk) && Math.abs(l[j][0] - a0.s) <= 600) { usadas.add(kk); nota = l[j][1]; break; } }
+        }
+        L.id.push(id); L.f.push(a0.f); L.t.push(a0.s); L.ini.push(ini); L.fin.push(fin); L.a.push(ag); L.ani.push(ani); L.cola.push(cola); L.sub.push(sub);
+        L.dur.push(num(r[C.dur])); L.mot.push(T?.porLlamada.get(id) ?? -1); L.recl.push(T?.reclamos.has(id) ? 1 : 0);
+        L.nps.push(N?.porLlamada.get(id) ?? -1); L.nota.push(nota); L.rec.push(-1);
+        if (ag) {
+            const o = asesores.get(ag) || { nombre: nombreDe(r[C.us]), colas: {} };
+            if (sub === 0 && COLA_NOMBRE[cola]) o.colas[COLA_NOMBRE[cola]] = (o.colas[COLA_NOMBRE[cola]] || 0) + 1;
+            asesores.set(ag, o);
+        }
+    }, { onProgress: progreso(op, 'Leyendo llamadas') });
+    for (const o of asesores.values()) { o.origen = Object.entries(o.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || ''; delete o.colas; }
+    // Recontactos
+    // (se excluyen números con más de 50 entrantes en la base: conmutadores, tiendas, números internos)
+    const SIETE = 7 * 86400, orden = [], frec = new Map();
+    for (const x of L.ani) frec.set(x, (frec.get(x) || 0) + 1);
+    for (let i = 0; i < L.id.length; i++) if (L.ani[i].length >= 8 && frec.get(L.ani[i]) <= 50) orden.push(i);
+    orden.sort((x, y) => L.ani[x] < L.ani[y] ? -1 : L.ani[x] > L.ani[y] ? 1 : L.ini[x] - L.ini[y]);
+    for (let k = 0; k < orden.length; k++) {
+        const i = orden[k]; if (L.sub[i] !== 0) continue;
+        // Llamadas de los últimos 7 días: la ventana sigue abierta y no se evalúan (contarlas solo cuando hay recontacto inflaría la tasa)
+        if (maxAbs - L.ini[i] < SIETE) continue;
+        let r = 0;
+        for (let q = k + 1; q < orden.length && L.ani[orden[q]] === L.ani[i]; q++) {
+            const j = orden[q]; if (L.ini[j] <= L.fin[i] + 120) continue;
+            if (L.ini[j] - L.ini[i] <= SIETE) r = 1;
+            break;
+        }
+        L.rec[i] = r;
+    }
+    const sentoTotal = S ? [...S.porLlamada.values()].reduce((x, l) => x + l.length, 0) : 0;
+    return { fuente: 'llamadas', L, asesores, filas, cruce: { tipif: L.mot.filter(x => x >= 0).length, nps: L.nps.filter(x => x >= 0).length, notas: L.nota.filter(x => x >= 0).length, sentoTotal } };
+}
+
+/**
+ * Arma los conjuntos cruzados: det (detalle por llamada), llam (por asesor y día), tipa (por área, día y motivo)
+ * y adh (adherencia al horario). snaps: [{ desde, asesores: { id: dias[7] } }] ordenados por fecha.
+ */
+export function cruzar(lect, snaps = []) {
+    const out = { det: [], llam: [], tipa: [], adh: [] };
+    const ll = lect.llamadas;
+    if (ll) {
+        const L = ll.L, porA = new Map(), porM = new Map();
+        // Cierres automáticos del sistema (p. ej. TimeoutCategorization): no cuentan como tipificadas por el asesor
+        const sistema = new Set((lect.tipif?.motivos || []).map((m, i) => /^resoluciones de sistema/.test(norm(m)) ? i : -1).filter(i => i >= 0));
+        for (let i = 0; i < L.id.length; i++) {
+            const area = areaCola(L.cola[i]), f = L.f[i];
+            out.det.push({ f, area, a: L.a[i], fila: [L.t[i], L.a[i], L.ani[i], L.cola[i], L.sub[i], L.dur[i], L.mot[i], L.recl[i], L.nps[i], L.nota[i], L.rec[i], L.id[i]] });
+            const p1 = L.nps[i] >= 0 ? Math.floor(L.nps[i] / 10) : 0, p2 = L.nps[i] >= 0 ? L.nps[i] % 10 : 0;
+            if (L.a[i]) {
+                const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0];
+                if (L.sub[i] === 0) { v[0]++; if (L.rec[i] >= 0) { v[1]++; v[2] += L.rec[i]; } if (L.mot[i] >= 0 && !sistema.has(L.mot[i])) v[3]++; v[4] += L.recl[i]; v[6] += L.dur[i]; }
+                else if (L.sub[i] === 1) v[5]++;
+                porA.set(k, v);
+            }
+            if (L.sub[i] === 0) {
+                const k = `${f}|${area}|${L.mot[i]}`, v = porM.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                v[0]++; if (L.rec[i] >= 0) { v[1]++; v[2] += L.rec[i]; }
+                if (p1) { if (p1 >= 9) v[3]++; else if (p1 >= 7) v[4]++; else v[5]++; }
+                if (p2 === 1) v[6]++; else if (p2 === 2) v[7]++;
+                if (L.nota[i] >= 0) { v[8] += L.nota[i]; v[9]++; }
+                v[10] += L.recl[i];
+                porM.set(k, v);
+            }
+        }
+        out.llam = [...porA].map(([k, v]) => { const [a, f] = k.split('|'); return { a, f, fila: v }; });
+        out.tipa = [...porM].map(([k, v]) => { const [f, area, mot] = k.split('|'); return { f, area, fila: [Number(mot), ...v] }; });
+    }
+    const lg = lect.logs;
+    if (lg && snaps.length) {
+        const desde = snaps[0].desde;
+        let hasta = desde; for (const k of lg.datos.keys()) { const f = k.slice(k.indexOf('|') + 1); if (f > hasta) hasta = f; }
+        const snapDe = (f) => { let s = null; for (const x of snaps) if (x.desde <= f) s = x; return s; };
+        const ids = new Set(); snaps.forEach(s => Object.keys(s.asesores).forEach(i => ids.add(i)));
+        for (const k of lg.datos.keys()) { const [a, f] = k.split('|'); if (f >= desde) ids.add(a); }
+        for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) {
+            const f = d.toISOString().slice(0, 10), dow = (d.getUTCDay() + 6) % 7, sn = snapDe(f);
+            for (const a of ids) {
+                const p = sn?.asesores[a]?.[dow] || null, v = lg.datos.get(`${a}|${f}`);
+                if (!p && !v) continue;
+                const ent = v?.ent ?? -1, sal = v?.sal ?? -1;
+                const progS = p ? ((p[1] - p[0]) - (p[2] >= 0 ? p[3] - p[2] : 0)) * 60 : 0;
+                out.adh.push({ a, f, fila: [p ? 1 : 0, p ? p[0] : -1, p ? p[1] : -1, ent, sal,
+                    p && v && ent >= 0 ? Math.max(0, ent - p[0]) : -1, p && v && sal >= 0 ? Math.max(0, p[1] - sal) : -1,
+                    v?.login || 0, progS, v?.admin || 0, v?.bano || 0, v?.alm || 0, v?.desc || 0, v?.coach || 0, p && !v ? 1 : 0] });
+            }
+        }
+    }
+    return out;
+}
+
+export const LECTORES = { colas: leerColas, c20: leer20s, prod: leerProd, notas: leerNotas, nps: leerNps, horario: leerHorario, logs: leerLogs, tipif: leerTipif, llamadas: leerLlamadas };
 
 /**
  * Qué tan confiable es el área que trae cada fuente para un asesor:
@@ -501,7 +781,9 @@ export const LECTORES = { colas: leerColas, c20: leer20s, prod: leerProd, notas:
 export const prioridadOrigen = (fuente, a) => {
     const t = norm(a?.origen);
     if (!t || t === 'pendiente') return 0;
+    if (fuente === 'horario') return 4;
     if (fuente === 'prod') return a.datos ? 3 : 1;
+    if (fuente === 'llamadas') return 3;
     if (fuente === 'nps') return 2;
     return 1;
 };
@@ -516,12 +798,20 @@ export const COLUMNAS = {
     prod: ['a', 'dia', ...PROD_CAMPOS.map(c => c[0])],
     notas: ['a', 'dia', 'suma', 'n'],
     nps: ['a', 'dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
-    npsa: ['dia', 'p', 'ne', 'de', 'nr', 'si', 'no']
+    npsa: ['dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
+    det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id'],
+    llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur'],
+    tipa: ['dia', 'mot', 'n', 'ev', 'rec', 'p', 'ne', 'de', 'si', 'no', 'notaS', 'notaN', 'recl'],
+    adh: ['a', 'dia', 'prog', 'entP', 'salP', 'ent', 'sal', 'tarde', 'antes', 'login', 'progS', 'admin', 'bano', 'alm', 'desc', 'coach', 'aus']
 };
 /** Conjuntos con datos de personas (se separan por empresa) y de área (solo por área). */
-export const POR_ASESOR = new Set(['prod', 'notas', 'nps']);
+export const POR_ASESOR = new Set(['prod', 'notas', 'nps', 'llam', 'adh']);
+/** Conjuntos por área que también guardan nombres de asesores. */
+const CON_NOMBRES = new Set([...POR_ASESOR, 'det']);
+/** Límite por documento de Firestore (1 MB): las partes más grandes se dividen. */
+const MAX_JSON = 850000;
 
-const redondear = (x) => Math.round(x * 100) / 100;
+const redondear = (x) => typeof x === 'number' ? Math.round(x * 100) / 100 : x;
 export const idParticion = (ds, mes, area, emp) => emp ? `${ds}_${mes}_${area}_${emp}` : `${ds}_${mes}_${area}`;
 
 /**
@@ -542,14 +832,23 @@ export function particionar(ds, registros, catalogo = new Map(), areaRespaldo = 
         const id = idParticion(ds, mes, area, emp);
         const g = grupos.get(id) || { id, ds, mes, area, emp, filas: [], nombres: {} };
         g.filas.push(POR_ASESOR.has(ds) ? [r.a, dia, ...r.fila.map(redondear)] : [dia, ...r.fila.map(redondear)]);
-        if (POR_ASESOR.has(ds) && !g.nombres[r.a]) g.nombres[r.a] = catalogo.get(r.a)?.nombre || r.nombre || r.a;
+        if (CON_NOMBRES.has(ds) && r.a && !g.nombres[r.a]) g.nombres[r.a] = catalogo.get(r.a)?.nombre || r.nombre || r.a;
         grupos.set(id, g);
     }
-    return [...grupos.values()].map(g => {
+    const partes = [];
+    for (const g of grupos.values()) {
         g.filas.sort((x, y) => POR_ASESOR.has(ds) ? (String(x[0]).localeCompare(String(y[0])) || x[1] - y[1]) : (x[0] - y[0] || (x[1] || 0) - (y[1] || 0)));
-        const json = JSON.stringify({ cols: COLUMNAS[ds], filas: g.filas, ...(POR_ASESOR.has(ds) ? { nombres: g.nombres } : {}) });
-        return { id: g.id, ds: g.ds, mes: g.mes, area: g.area, emp: g.emp, n: g.filas.length, json };
-    });
+        const armar = (filas) => JSON.stringify({ cols: COLUMNAS[ds], filas, ...(CON_NOMBRES.has(ds) ? { nombres: g.nombres } : {}) });
+        let json = armar(g.filas);
+        if (json.length <= MAX_JSON) { partes.push({ id: g.id, ds: g.ds, mes: g.mes, area: g.area, emp: g.emp, n: g.filas.length, json }); continue; }
+        // Parte demasiado grande: se divide en trozos (id~0, id~1, …) que se leen juntos
+        const k = Math.ceil(json.length / MAX_JSON) + 1, tam = Math.ceil(g.filas.length / k);
+        for (let i = 0; i * tam < g.filas.length; i++) {
+            const filas = g.filas.slice(i * tam, (i + 1) * tam);
+            partes.push({ id: `${g.id}~${i}`, ds: g.ds, mes: g.mes, area: g.area, emp: g.emp, n: filas.length, json: armar(filas) });
+        }
+    }
+    return partes;
 }
 
 /** Convierte lo leído de una fuente en registros por conjunto. */
@@ -564,6 +863,8 @@ export function registrosDe(lectura, catalogo, alias = {}) {
     } else if (lectura.fuente === 'nps') {
         out.nps = [...lectura.datos].map(([k, v]) => { const [a, f] = k.split('|'); return { a, f, fila: v }; });
         out.npsa = [...lectura.porArea].map(([k, v]) => { const [area, f] = k.split('|'); return { f, area, fila: v }; });
+    } else if (lectura.fuente === 'cruces') {
+        Object.assign(out, lectura.registros);
     } else if (lectura.fuente === 'notas') {
         const lista = [...catalogo.entries()].filter(([id]) => !id.startsWith('n_')).map(([id, c]) => ({ id, nombre: c.nombre, area: c.area }));
         const cache = new Map();

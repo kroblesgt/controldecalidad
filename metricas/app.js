@@ -13,9 +13,10 @@ import * as A from './admin.js';
 
 const PAGINAS = {
     resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
+    tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle,
     fuentes: A.fuentes, asesores: A.asesores, usuarios: (el) => A.usuarios(el, 'u'), metas: A.metas
 };
-const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno']);
+const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'tipificaciones', 'recontactos', 'adherencia', 'detalle']);
 const app = document.getElementById('app');
 let creandoAdmin = false;
 
@@ -139,6 +140,7 @@ async function cargarSesion(user) {
             [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
         }
         S.config = c.exists() ? c.data() : {};
+        if (S.perfil.rol === 'admin' && (S.config.version || 1) < 2) { try { await A.migrar(); S.config.version = 2; } catch (e) { console.warn('Migración', e); } }
         S.manifest = m.exists() ? m.data() : { parts: {}, fuentes: {} };
         S.filtros = filtrosIniciales();
         armarEstructura();
