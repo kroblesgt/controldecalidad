@@ -1,0 +1,548 @@
+// =====================================================================
+// Métricas Call Center · núcleo
+// Firebase, estado, permisos, fechas, formatos, datos (particiones), metas,
+// y piezas de interfaz compartidas (avisos, ventanas, tablas, gráficas, Excel).
+// =====================================================================
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, connectAuthEmulator } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getFirestore, connectFirestoreEmulator, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { AREAS_BASE, EMPRESAS, PROD_CAMPOS } from './fuentes.js';
+
+// ---------------------------------------------------------------------
+// Configuración de Firebase (proyecto nuevo de Métricas)
+// Pegar aquí el bloque firebaseConfig de la consola de Firebase.
+// ---------------------------------------------------------------------
+export const FIREBASE_CONFIG = null;
+
+const params = new URLSearchParams(location.search);
+/** ?emu → usa los emuladores locales de Firebase (pruebas). */
+export const EMU = params.has('emu') && ['localhost', '127.0.0.1'].includes(location.hostname);
+const cfg = EMU ? { apiKey: 'demo-key', authDomain: 'demo-metricas.firebaseapp.com', projectId: 'demo-metricas', appId: 'demo-app' } : FIREBASE_CONFIG;
+export const CONFIGURADO = !!cfg;
+export let app = null, auth = null, db = null, authSec = null;
+if (cfg) {
+    app = initializeApp(cfg);
+    auth = getAuth(app);
+    db = getFirestore(app);
+    // Segunda instancia: el administrador crea cuentas sin cerrar su propia sesión.
+    authSec = getAuth(initializeApp(cfg, 'secundaria'));
+    if (EMU) {
+        const host = params.get('emu') || '127.0.0.1';
+        connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
+        connectAuthEmulator(authSec, `http://${host}:9099`, { disableWarnings: true });
+        connectFirestoreEmulator(db, host, 8080);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------
+export const S = {
+    user: null,        // usuario de Firebase Auth
+    perfil: null,      // usuarios/{uid}
+    rol: null,         // roles/{rol}
+    config: null,      // config/general
+    manifest: null,    // config/manifest
+    filtros: null,
+    ruta: 'resumen'
+};
+
+// ---------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const pad = (n) => String(n).padStart(2, '0');
+export const ok = (v) => v !== null && v !== undefined && isFinite(v);
+export const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('');
+export const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+export const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+/** Redondeo "de toda la vida" (94.5 → 95). */
+export const redondear = (v) => Math.floor(v + 0.5);
+
+// ---------------------------------------------------------------------
+// Formatos
+// ---------------------------------------------------------------------
+export const fInt = (v) => ok(v) ? Math.round(v).toLocaleString('es-GT') : '—';
+export const fDec = (v, d = 1) => (d = typeof d === 'number' ? d : 1, ok(v)) ? v.toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+export const fPct = (v, d = 1) => (d = typeof d === 'number' ? d : 1, ok(v)) ? (v * 100).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%' : '—';
+export const fMS = (s) => { if (!ok(s)) return '—'; s = Math.round(s); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+export const fHM = (s) => { if (!ok(s)) return '—'; s = Math.round(s / 60); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+export const fNota = (v) => ok(v) ? String(redondear(v)) : '—';
+export const fNps = (v) => ok(v) ? String(redondear(v)) : '—';
+
+// ---------------------------------------------------------------------
+// Fechas (cadenas "AAAA-MM-DD"; semanas de lunes a domingo, numeración ISO)
+// ---------------------------------------------------------------------
+const D = (iso) => new Date(iso + 'T12:00:00Z');
+export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const sumarDias = (iso, n) => { const d = D(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const diaSemana = (iso) => (D(iso).getUTCDay() + 6) % 7;   // 0 = lunes
+export const lunesDe = (iso) => sumarDias(iso, -diaSemana(iso));
+export const diasEntre = (a, b) => Math.round((D(b) - D(a)) / 86400000);
+export const semanaIso = (iso) => {
+    const d = D(iso); d.setUTCDate(d.getUTCDate() - diaSemana(iso) + 3);          // jueves de esa semana
+    const y = d.getUTCFullYear(), j = D(`${y}-01-04`);
+    j.setUTCDate(j.getUTCDate() - diaSemana(`${y}-01-04`) + 3);                  // jueves de la semana 1
+    return { y, w: 1 + Math.round((d - j) / (7 * 86400000)) };
+};
+export const mesesEntre = (a, b) => {
+    const out = []; let y = Number(a.slice(0, 4)), m = Number(a.slice(5, 7));
+    const yb = Number(b.slice(0, 4)), mb = Number(b.slice(5, 7));
+    while (y < yb || (y === yb && m <= mb)) { out.push(`${y}-${pad(m)}`); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+};
+export const DIAS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+export const DIAS_L = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+export const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export const fFecha = (iso) => iso ? `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : '—';
+export const fFechaCorta = (iso) => `${DIAS[diaSemana(iso)]} ${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+/** Clave del periodo (día, semana = su lunes, mes) y su etiqueta. */
+export const clavePeriodo = (iso, gran) => gran === 'semana' ? lunesDe(iso) : gran === 'mes' ? iso.slice(0, 7) : iso;
+export const etiquetaPeriodo = (k, gran) => {
+    if (!/^\d{4}-\d{2}/.test(k)) return String(k);
+    if (gran === 'semana') { const s = semanaIso(k); return `Sem ${s.w}`; }
+    if (gran === 'mes') return `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+    return fFechaCorta(k);
+};
+export const detallePeriodo = (k, gran) => {
+    if (gran === 'semana') return `${fFecha(k)} al ${fFecha(sumarDias(k, 6))}`;
+    if (gran === 'mes') return `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+    return `${DIAS_L[diaSemana(k)]} ${fFecha(k)}`;
+};
+/** Todas las claves de periodo entre dos fechas. */
+export const periodos = (desde, hasta, gran) => {
+    const out = []; let d = desde;
+    while (d <= hasta) { const k = clavePeriodo(d, gran); if (out[out.length - 1] !== k) out.push(k); d = sumarDias(d, 1); }
+    return out;
+};
+export const PRESETS = [
+    { id: 'hoy', lbl: 'Hoy' },
+    { id: 'ayer', lbl: 'Ayer' },
+    { id: 'semana', lbl: 'Esta semana' },
+    { id: 'semana_ant', lbl: 'Semana pasada' },
+    { id: 'u7', lbl: 'Últimos 7 días' },
+    { id: 'mes', lbl: 'Este mes' },
+    { id: 'mes_ant', lbl: 'Mes pasado' },
+    { id: 'u30', lbl: 'Últimos 30 días' },
+    { id: 'u90', lbl: 'Últimos 90 días' },
+    { id: 'anio', lbl: 'Este año' },
+    { id: 'custom', lbl: 'Personalizado' }
+];
+export const rangoPreset = (id, hoy = hoyIso()) => {
+    const lun = lunesDe(hoy);
+    switch (id) {
+        case 'hoy': return [hoy, hoy];
+        case 'ayer': return [sumarDias(hoy, -1), sumarDias(hoy, -1)];
+        case 'semana': return [lun, hoy];
+        case 'semana_ant': return [sumarDias(lun, -7), sumarDias(lun, -1)];
+        case 'u7': return [sumarDias(hoy, -6), hoy];
+        case 'mes': return [hoy.slice(0, 8) + '01', hoy];
+        case 'mes_ant': { const p = sumarDias(hoy.slice(0, 8) + '01', -1); return [p.slice(0, 8) + '01', p]; }
+        case 'u30': return [sumarDias(hoy, -29), hoy];
+        case 'u90': return [sumarDias(hoy, -89), hoy];
+        case 'anio': return [hoy.slice(0, 4) + '-01-01', hoy];
+        default: return null;
+    }
+};
+/** Periodo anterior de la misma duración (para comparar). */
+export const periodoAnterior = (desde, hasta) => { const n = diasEntre(desde, hasta) + 1; return [sumarDias(desde, -n), sumarDias(desde, -1)]; };
+
+// ---------------------------------------------------------------------
+// Catálogos y permisos
+// ---------------------------------------------------------------------
+export const MODULOS = [
+    { id: 'resumen', nombre: 'Resumen', icon: 'fa-chart-pie', grupo: 'Análisis' },
+    { id: 'llamadas', nombre: 'Llamadas y servicio', icon: 'fa-phone-volume', grupo: 'Análisis', permiso: 'metricas' },
+    { id: 'productividad', nombre: 'Productividad', icon: 'fa-stopwatch', grupo: 'Análisis', permiso: 'productividad' },
+    { id: 'calidad', nombre: 'Notas de calidad', icon: 'fa-star-half-stroke', grupo: 'Análisis', permiso: 'notas' },
+    { id: 'nps', nombre: 'NPS y FRC', icon: 'fa-face-smile', grupo: 'Análisis', permiso: 'nps' },
+    { id: 'desempeno', nombre: 'Desempeño por asesor', icon: 'fa-user-check', grupo: 'Análisis', permiso: 'desempeno' },
+    { id: 'fuentes', nombre: 'Fuentes de datos', icon: 'fa-file-excel', grupo: 'Administración', sync: true },
+    { id: 'asesores', nombre: 'Asesores', icon: 'fa-id-badge', grupo: 'Administración', admin: true },
+    { id: 'usuarios', nombre: 'Usuarios y roles', icon: 'fa-users-gear', grupo: 'Administración', admin: true },
+    { id: 'metas', nombre: 'Metas', icon: 'fa-bullseye', grupo: 'Administración', admin: true }
+];
+export const PERMISOS = [
+    { id: 'metricas', nombre: 'Llamadas y servicio', hint: 'Datos por cola: entrantes, atendidas, servicio y abandono. Solo para roles que ven todas las empresas.' },
+    { id: 'productividad', nombre: 'Productividad' },
+    { id: 'notas', nombre: 'Notas de calidad' },
+    { id: 'nps', nombre: 'NPS y FRC' },
+    { id: 'desempeno', nombre: 'Desempeño por asesor' }
+];
+export const ROLES_BASE = {
+    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
+    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
+    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
+};
+export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : AREAS_BASE);
+export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);
+export const nombreEmpresa = (id) => EMPRESAS.find(e => e.id === id)?.nombre || id;
+export const esAdmin = () => S.perfil?.rol === 'admin';
+export const puede = (m) => esAdmin() || !!S.rol?.modulos?.includes(m);
+export const puedeSincronizar = () => esAdmin() || !!S.rol?.sincronizar;
+export const puedeExportar = () => esAdmin() || !!S.rol?.exportar;
+const lista = (v) => Array.isArray(v) ? v : [];
+/** Áreas y empresas que el usuario puede ver ('*' = todas). */
+export const misAreas = () => esAdmin() ? ['*'] : (lista(S.perfil?.areas).length ? S.perfil.areas : lista(S.rol?.areas));
+export const misEmpresas = () => esAdmin() ? ['*'] : (lista(S.perfil?.empresas).length ? S.perfil.empresas : lista(S.rol?.empresas));
+export const todasEmpresas = () => misEmpresas().includes('*');
+export const areasVisibles = () => { const m = misAreas(); return m.includes('*') ? areasConfig().map(a => a.id) : areasConfig().map(a => a.id).filter(a => m.includes(a)); };
+export const empresasVisibles = () => { const m = misEmpresas(); return m.includes('*') ? EMPRESAS.map(e => e.id) : EMPRESAS.map(e => e.id).filter(e => m.includes(e)); };
+export const puedeVerModulo = (mod) => {
+    if (mod.admin) return esAdmin();
+    if (mod.sync) return puedeSincronizar();
+    if (!mod.permiso) return ['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(p => puede(p) && (p !== 'metricas' || todasEmpresas()));
+    if (mod.permiso === 'metricas') return puede('metricas') && todasEmpresas();
+    return puede(mod.permiso);
+};
+
+// ---------------------------------------------------------------------
+// Metas
+// ---------------------------------------------------------------------
+export const METAS = [
+    { k: 'servicio', lbl: '% Servicio (15 s)', tipo: 'pct', dir: 1, def: 0.80 },
+    { k: 'servicio20', lbl: '% Servicio (20 s)', tipo: 'pct', dir: 1, def: 0.80 },
+    { k: 'atencion', lbl: '% Atención', tipo: 'pct', dir: 1, def: 0.95 },
+    { k: 'abandono', lbl: '% Abandono', tipo: 'pct', dir: -1, def: 0.05 },
+    { k: 'lph', lbl: 'Llamadas por hora', tipo: 'dec', dir: 1, def: null },
+    { k: 'tmo', lbl: 'TMO', tipo: 'seg', dir: -1, def: 390 },
+    { k: 'pOcio', lbl: '% Ocio', tipo: 'pct', dir: -1, def: null },
+    { k: 'nota', lbl: 'Nota de calidad (verde)', tipo: 'int', dir: 1, def: 95 },
+    { k: 'notaAmarilla', lbl: 'Nota de calidad (amarillo desde)', tipo: 'int', dir: 1, def: 90 },
+    { k: 'nps', lbl: 'NPS', tipo: 'int', dir: 1, def: 60 },
+    { k: 'frc', lbl: 'FRC', tipo: 'pct', dir: 1, def: 0.80 },
+    { k: 'minEncuestas', lbl: 'Encuestas mínimas para evaluar NPS de un asesor', tipo: 'int', dir: 1, def: 5 }
+];
+export const meta = (k, area = null) => {
+    const porArea = area && area !== '*' ? S.config?.metasArea?.[area]?.[k] : undefined;
+    if (porArea !== undefined && porArea !== null && porArea !== '') return Number(porArea);
+    const g = S.config?.metas?.[k];
+    if (g !== undefined && g !== null && g !== '') return Number(g);
+    return METAS.find(m => m.k === k)?.def ?? null;
+};
+/** 'ok' | 'warn' | 'bad' | null según la meta. */
+export const estado = (k, v, area = null) => {
+    if (!ok(v)) return null;
+    if (k === 'nota') { const verde = meta('nota', area), amarilla = meta('notaAmarilla', area); const r = redondear(v); return r >= verde ? 'ok' : r >= amarilla ? 'warn' : 'bad'; }
+    const m = meta(k, area); if (!ok(m)) return null;
+    const def = METAS.find(x => x.k === k); if (!def) return null;
+    if (def.dir > 0) {
+        if (v >= m) return 'ok';
+        const tol = def.tipo === 'pct' ? 0.03 : k === 'nps' ? 5 : m * 0.05;
+        return v >= m - tol ? 'warn' : 'bad';
+    }
+    if (v <= m) return 'ok';
+    const tol = def.tipo === 'pct' ? 0.02 : m * 0.1;
+    return v <= m + tol ? 'warn' : 'bad';
+};
+
+// ---------------------------------------------------------------------
+// Cálculos
+// ---------------------------------------------------------------------
+const sumar = (rows, campos) => { const t = Object.fromEntries(campos.map(c => [c, 0])); for (const r of rows) for (const c of campos) t[c] += r[c] || 0; return t; };
+export const PROD_F = PROD_CAMPOS.map(c => c[0]);
+export const Agg = {
+    colas(rows) {
+        const t = sumar(rows, ['tot', 'at', 'ns', 'abR', 'abC', 'abN', 'conv', 'espera']);
+        return { ...t, aband: t.tot - t.at, atencion: t.tot ? t.at / t.tot : null, servicio: t.tot ? t.ns / t.tot : null, abandono: t.tot ? (t.tot - t.at) / t.tot : null, asa: t.at ? t.espera / t.at : null, convProm: t.at ? t.conv / t.at : null };
+    },
+    c20(rows) { const t = sumar(rows, ['tot', 'at', 'ns']); return { ...t, servicio20: t.tot ? t.ns / t.tot : null }; },
+    prod(rows) {
+        const t = sumar(rows, PROD_F);
+        t.dias = rows.length;
+        t.dTmo = rows.filter(r => r.tmo > 0).length;
+        t.dAlm = rows.filter(r => r.almuerzo > 300).length;
+        t.dDesc = rows.filter(r => r.descanso > 60).length;
+        const netas = Math.max(0, t.login - t.almuerzo - t.coaching);
+        return {
+            ...t, netas,
+            lph: netas > 0 ? t.llam / (netas / 3600) : null,
+            tmo: t.dTmo ? t.tmo / t.dTmo : null,
+            convProm: t.llamE ? t.convE / t.llamE : null,
+            holdProm: t.llamE ? t.holdE / t.llamE : null,
+            acwProm: t.llamE ? t.postview / t.llamE : null,
+            pOcio: t.login ? t.ocio / t.login : null,
+            pAdmin: t.login ? t.admin / t.login : null,
+            pBano: t.login ? t.bano / t.login : null,
+            pCoach: t.login ? t.coaching / t.login : null,
+            almDia: t.dAlm ? t.almuerzo / t.dAlm : null,
+            descDia: t.dDesc ? t.descanso / t.dDesc : null,
+            loginDia: t.dias ? t.login / t.dias : null,
+            llamDia: t.dias ? t.llam / t.dias : null
+        };
+    },
+    notas(rows) { const t = sumar(rows, ['suma', 'n']); return { ...t, nota: t.n ? t.suma / t.n : null }; },
+    nps(rows) {
+        const t = sumar(rows, ['p', 'ne', 'de', 'nr', 'si', 'no']);
+        const resp = t.p + t.ne + t.de;
+        return { ...t, resp, encuestas: resp + t.nr, nps: resp ? (t.p - t.de) / resp * 100 : null, frc: (t.si + t.no) ? t.si / (t.si + t.no) : null,
+            tasa: (resp + t.nr) ? resp / (resp + t.nr) : null, pProm: resp ? t.p / resp : null, pNeu: resp ? t.ne / resp : null, pDet: resp ? t.de / resp : null };
+    }
+};
+export const agrupar = (rows, fn) => { const m = new Map(); for (const r of rows) { const k = fn(r); const a = m.get(k); if (a) a.push(r); else m.set(k, [r]); } return m; };
+
+// ---------------------------------------------------------------------
+// Datos: particiones en Firebase (con copia local)
+// ---------------------------------------------------------------------
+const Cache = {
+    db: null,
+    abrir() {
+        if (this.db) return this.db;
+        this.db = new Promise((res) => {
+            try {
+                const r = indexedDB.open('metricas-cache', 1);
+                r.onupgradeneeded = () => r.result.createObjectStore('partes');
+                r.onsuccess = () => res(r.result);
+                r.onerror = () => res(null);
+            } catch { res(null); }
+        });
+        return this.db;
+    },
+    async get(id, h) {
+        const d = await this.abrir(); if (!d) return null;
+        return new Promise((res) => { try { const q = d.transaction('partes').objectStore('partes').get(id); q.onsuccess = () => res(q.result?.h === h ? q.result.json : null); q.onerror = () => res(null); } catch { res(null); } });
+    },
+    async set(id, h, json) {
+        const d = await this.abrir(); if (!d) return;
+        try { d.transaction('partes', 'readwrite').objectStore('partes').put({ h, json }, id); } catch { /* sin espacio */ }
+    },
+    async limpiar() { const d = await this.abrir(); if (!d) return; try { d.transaction('partes', 'readwrite').objectStore('partes').clear(); } catch { /* nada */ } }
+};
+export const limpiarCache = () => { Datos.mem.clear(); return Cache.limpiar(); };
+
+export const Datos = {
+    mem: new Map(),
+    /** Particiones del manifiesto que cubren el rango, dentro de lo que el usuario puede ver. */
+    partes(ds, desde, hasta, { area = '*', emp = '*' } = {}) {
+        const parts = S.manifest?.parts || {};
+        const meses = new Set(mesesEntre(desde, hasta));
+        const areas = new Set(area === '*' ? areasVisibles() : [area].filter(a => areasVisibles().includes(a)));
+        const emps = new Set(emp === '*' ? empresasVisibles() : [emp].filter(e => empresasVisibles().includes(e)));
+        return Object.entries(parts).map(([id, p]) => ({ id, ...p }))
+            .filter(p => p.ds === ds && meses.has(p.mes) && areas.has(p.area) && (!p.emp || emps.has(p.emp)));
+    },
+    async parte(p) {
+        const m = this.mem.get(p.id);
+        if (m && m.h === p.h) return m.obj;
+        let json = await Cache.get(p.id, p.h);
+        if (!json) {
+            const snap = await getDoc(doc(db, p.ds, p.id));
+            if (!snap.exists()) return null;
+            json = snap.data().json;
+            Cache.set(p.id, p.h, json);
+        }
+        const obj = JSON.parse(json);
+        this.mem.set(p.id, { h: p.h, obj });
+        return obj;
+    },
+    /** Filas del conjunto entre dos fechas, como objetos con fecha, área y empresa. */
+    async filas(ds, desde, hasta, opts = {}) {
+        const partes = this.partes(ds, desde, hasta, opts);
+        const objs = await Promise.all(partes.map(p => this.parte(p).catch(e => { console.warn('No se pudo leer', p.id, e); return null; })));
+        const out = [];
+        partes.forEach((p, i) => {
+            const o = objs[i]; if (!o) return;
+            const cols = o.cols, porAsesor = cols[0] === 'a';
+            for (const f of o.filas) {
+                const dia = porAsesor ? f[1] : f[0];
+                const fecha = `${p.mes}-${pad(dia)}`;
+                if (fecha < desde || fecha > hasta) continue;
+                const r = { fecha, area: p.area, emp: p.emp || null };
+                cols.forEach((c, j) => { if (c !== 'dia') r[c] = f[j]; });
+                if (porAsesor) r.nombre = o.nombres?.[r.a] || r.a;
+                out.push(r);
+            }
+        });
+        return out;
+    },
+    /** Última fecha con datos (según el manifiesto). */
+    ultimaFecha() {
+        const f = Object.values(S.manifest?.fuentes || {}).map(x => x.hasta).filter(Boolean).sort();
+        return f[f.length - 1] || null;
+    }
+};
+
+// ---------------------------------------------------------------------
+// Interfaz: avisos y ventanas
+// ---------------------------------------------------------------------
+export function toast(msg, tipo = 'ok', ms = 3800) {
+    const icon = { ok: 'fa-circle-check', error: 'fa-circle-exclamation', warn: 'fa-triangle-exclamation', info: 'fa-circle-info' }[tipo] || 'fa-circle-info';
+    const el = document.createElement('div');
+    el.className = `toast ${tipo}`;
+    el.innerHTML = `<i class="fas ${icon}"></i><span>${esc(msg)}</span>`;
+    $('#toasts').appendChild(el);
+    setTimeout(() => el.remove(), ms);
+}
+/** Ventana: { titulo, sub, cuerpo (HTML), botones: [{ txt, cls, accion(cerrar) → false para no cerrar }], ancho:'wide' } */
+export function modal({ titulo, sub = '', cuerpo = '', botones = [], ancho = '', alCerrar = null }) {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal ${ancho}" role="dialog" aria-modal="true">
+        <div class="modal-h"><div><h3>${esc(titulo)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><button class="btn ghost sm x" data-x title="Cerrar"><i class="fas fa-xmark"></i></button></div>
+        <div class="modal-b">${cuerpo}</div>
+        ${botones.length ? `<div class="modal-f">${botones.map((b, i) => `<button class="btn ${b.cls || ''}" data-b="${i}">${b.txt}</button>`).join('')}</div>` : ''}
+    </div>`;
+    const cerrar = () => { bg.remove(); document.removeEventListener('keydown', onKey); if (alCerrar) alCerrar(); };
+    const onKey = (e) => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', onKey);
+    bg.addEventListener('mousedown', (e) => { if (e.target === bg) cerrar(); });
+    bg.querySelector('[data-x]').onclick = cerrar;
+    botones.forEach((b, i) => {
+        bg.querySelector(`[data-b="${i}"]`).onclick = async (e) => {
+            const btn = e.currentTarget; btn.disabled = true;
+            try { const r = b.accion ? await b.accion(cerrar, bg) : undefined; if (r !== false) cerrar(); }
+            finally { btn.disabled = false; }
+        };
+    });
+    document.body.appendChild(bg);
+    const f = bg.querySelector('input, select, textarea'); if (f) setTimeout(() => f.focus(), 30);
+    return { el: bg, cerrar };
+}
+export const confirmar = (titulo, msg, txt = 'Confirmar', cls = 'primary') => new Promise(res => {
+    modal({ titulo, cuerpo: `<p style="margin:0">${msg}</p>`, botones: [{ txt: 'Cancelar', accion: () => res(false) }, { txt, cls, accion: () => res(true) }], alCerrar: () => res(false) });
+});
+
+// ---------------------------------------------------------------------
+// Interfaz: indicadores
+// ---------------------------------------------------------------------
+/** Tarjeta de indicador. delta: valor anterior para comparar; mejor: 1 (subir es bueno) o -1. */
+export function kpi({ lbl, icon = '', valor, fmt = fInt, est = null, anterior = null, mejor = 1, nota = '', metaTxt = '' }) {
+    let delta = '';
+    if (ok(valor) && ok(anterior) && anterior !== 0) {
+        // Porcentajes, notas y NPS: diferencia en puntos; cantidades y tiempos: variación relativa
+        const dif = valor - anterior, rel = dif / Math.abs(anterior);
+        const puntos = fmt === fPct ? dif * 100 : (fmt === fNota || fmt === fNps) ? dif : null;
+        const bueno = dif * mejor > 0, igual = puntos !== null ? Math.abs(puntos) < 0.05 : Math.abs(rel) < 0.005;
+        const txt = puntos !== null ? `${Math.abs(puntos).toLocaleString('es-GT', { maximumFractionDigits: 1, minimumFractionDigits: fmt === fPct ? 1 : 0 })} pts` : `${Math.abs(rel * 100).toFixed(1)}%`;
+        delta = `<span class="delta ${igual ? 'flat' : bueno ? 'up' : 'down'}" title="Periodo anterior: ${esc(fmt(anterior))}"><i class="fas ${igual ? 'fa-minus' : dif > 0 ? 'fa-arrow-up' : 'fa-arrow-down'}"></i>${txt}</span>`;
+    }
+    return `<div class="card kpi ${est || ''}">
+        <div class="lbl">${icon ? `<i class="fas ${icon}"></i>` : ''}${esc(lbl)}</div>
+        <div class="val">${esc(fmt(valor))}</div>
+        <div class="foot">${delta}${metaTxt ? `<span>${esc(metaTxt)}</span>` : ''}${nota ? `<span>${esc(nota)}</span>` : ''}</div>
+    </div>`;
+}
+export const metaTexto = (k, area, fmt) => { const m = meta(k, area); return ok(m) ? `Meta ${METAS.find(x => x.k === k)?.dir > 0 ? '≥' : '≤'} ${fmt(m)}` : ''; };
+export const vacio = (titulo, texto, icon = 'fa-chart-simple') => `<div class="empty"><i class="fas ${icon}"></i><h3>${esc(titulo)}</h3><div>${texto}</div></div>`;
+export const cargando = (n = 4) => `<div class="grid k4">${'<div class="card kpi"><div class="skeleton" style="height:14px;width:60%"></div><div class="skeleton" style="height:30px;width:45%;margin-top:10px"></div></div>'.repeat(n)}</div><div class="card"><div class="card-b"><div class="skeleton" style="height:280px"></div></div></div>`;
+
+// ---------------------------------------------------------------------
+// Interfaz: tablas (ordenables, con búsqueda y exportación)
+// ---------------------------------------------------------------------
+/**
+ * cols: [{ k, lbl, fmt, cls:'r'|'c', first, est(fila)→'ok'|'warn'|'bad', html(fila), exp(fila), sort(fila), titulo }]
+ * opciones: { filas, total, orden:{k,dir}, buscar:[campos], exportar:'nombre', alClic(fila), vacio, max }
+ */
+export function tabla(cont, cols, o = {}) {
+    let filas = o.filas || [], orden = o.orden || null, q = '', visibles = filas;
+    const id = 't' + Math.random().toString(36).slice(2, 8);
+    const sinAcentos = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    cont.innerHTML = `${(o.buscar || o.exportar || o.extra) ? `<div class="toolbar">
+            ${o.buscar ? `<div class="search"><i class="fas fa-magnifying-glass"></i><input class="input sm" placeholder="Buscar…" id="${id}q"></div>` : ''}
+            <div class="grow"></div>${o.extra || ''}
+            ${o.exportar && puedeExportar() ? `<button class="btn sm" id="${id}x"><i class="fas fa-file-excel" style="color:#1d7a45"></i> Exportar a Excel</button>` : ''}
+        </div>` : ''}<div class="tbl-wrap" style="${o.max ? `max-height:${o.max}px` : ''}"><table class="tbl" id="${id}"></table></div>`;
+    const tbl = cont.querySelector('#' + id);
+    const valorOrden = (c, f) => c.sort ? c.sort(f) : f[c.k];
+    const pintar = () => {
+        let vis = filas;
+        if (q && o.buscar) { const t = sinAcentos(q); vis = vis.filter(f => o.buscar.some(k => sinAcentos(f[k]).includes(t))); }
+        if (orden) {
+            const c = cols.find(x => x.k === orden.k);
+            if (c) vis = [...vis].sort((a, b) => {
+                const x = valorOrden(c, a), y = valorOrden(c, b);
+                const nx = x === null || x === undefined || (typeof x === 'number' && !isFinite(x)), ny = y === null || y === undefined || (typeof y === 'number' && !isFinite(y));
+                if (nx && ny) return 0; if (nx) return 1; if (ny) return -1;
+                return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * orden.dir;
+            });
+        }
+        visibles = vis;
+        const celda = (c, f) => {
+            const est = c.est ? c.est(f) : null;
+            const cls = [c.cls, c.first ? 'first' : '', est ? (c.calor ? `hm ${est}` : `cell-${est}`) : (c.calor ? 'hm na' : '')].filter(Boolean).join(' ');
+            const v = c.html ? c.html(f) : esc(c.fmt ? c.fmt(f[c.k]) : (f[c.k] ?? '—'));
+            return `<td class="${cls}">${v}</td>`;
+        };
+        tbl.innerHTML = `<thead><tr>${cols.map(c => `<th class="${[c.cls, c.first ? 'first' : ''].filter(Boolean).join(' ')}" data-k="${esc(c.k)}" title="${esc(c.titulo || '')}">${esc(c.lbl)}${orden?.k === c.k ? `<i class="fas ${orden.dir > 0 ? 'fa-arrow-up' : 'fa-arrow-down'} si"></i>` : ''}</th>`).join('')}</tr></thead>
+            <tbody>${vis.length ? vis.map((f, i) => `<tr data-i="${filas.indexOf(f)}" class="${o.alClic ? 'click' : ''}">${cols.map(c => celda(c, f)).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="muted" style="text-align:center;padding:28px">${esc(o.vacio || 'Sin datos para este periodo.')}</td></tr>`}</tbody>
+            ${o.total ? `<tfoot><tr>${cols.map(c => celda(c, o.total)).join('')}</tr></tfoot>` : ''}`;
+        tbl.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+            const k = th.dataset.k;
+            orden = orden?.k === k ? { k, dir: -orden.dir } : { k, dir: typeof filas[0]?.[k] === 'string' ? 1 : -1 };
+            pintar();
+        });
+        if (o.alClic) tbl.querySelectorAll('tbody tr[data-i]').forEach(tr => tr.onclick = () => o.alClic(filas[Number(tr.dataset.i)]));
+    };
+    pintar();
+    const qi = cont.querySelector(`#${id}q`); if (qi) qi.oninput = debounce(() => { q = qi.value.trim(); pintar(); }, 150);
+    const xb = cont.querySelector(`#${id}x`);
+    if (xb) xb.onclick = () => exportarExcel(o.exportar, [{ nombre: o.hoja || 'Datos', cols, filas: o.total ? [...visibles, o.total] : visibles }]);
+    return { actualizar: (nuevas, total) => { filas = nuevas; if (total !== undefined) o.total = total; pintar(); } };
+}
+
+// ---------------------------------------------------------------------
+// Exportar a Excel (SheetJS se carga solo cuando se usa)
+// ---------------------------------------------------------------------
+let xlsxCargado = null;
+const cargarScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar ' + src)); document.head.appendChild(s); });
+export async function cargarXlsx() {
+    xlsxCargado = xlsxCargado || cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js').catch(e => { xlsxCargado = null; throw e; });
+    await xlsxCargado;
+    return window.XLSX;
+}
+export async function exportarExcel(nombre, hojas) {
+    try {
+        const XLSX = await cargarXlsx(), wb = XLSX.utils.book_new();
+        for (const h of hojas) {
+            const cols = h.cols.filter(c => c.exp !== false);
+            // Números como números: porcentajes con formato %, tiempos como duración de Excel
+            const aoa = [cols.map(c => c.lbl), ...h.filas.map(f => cols.map(c => {
+                if (typeof c.exp === 'function') return c.exp(f);
+                const v = f[c.k];
+                if (c.fmt === fPct) return ok(v) ? { t: 'n', v: Math.round(v * 10000) / 10000, z: '0.0%' } : null;
+                if (c.fmt === fMS) return ok(v) ? { t: 'n', v: Math.round(v) / 86400, z: '[m]:ss' } : null;
+                if (c.fmt === fHM) return ok(v) ? { t: 'n', v: Math.round(v) / 86400, z: '[h]:mm' } : null;
+                if (c.fmt === fNota || c.fmt === fNps) return ok(v) ? redondear(v) : null;
+                if (typeof v === 'number') return ok(v) ? Math.round(v * 100) / 100 : null;
+                return c.fmt ? c.fmt(v) : (v ?? '');
+            }))];
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            ws['!cols'] = cols.map((c, i) => ({ wch: Math.min(40, Math.max(10, String(c.lbl).length + 2, ...aoa.slice(1, 60).map(r => (r[i] && typeof r[i] === 'object' ? 8 : String(r[i] ?? '').length + 1)))) }));
+            XLSX.utils.book_append_sheet(wb, ws, String(h.nombre).slice(0, 31));
+        }
+        const f = S.filtros ? ` ${S.filtros.desde} a ${S.filtros.hasta}` : '';
+        XLSX.writeFile(wb, `${nombre}${f}.xlsx`);
+        toast('Archivo de Excel descargado.');
+    } catch (e) { console.error(e); toast('No se pudo exportar: ' + e.message, 'error'); }
+}
+
+// ---------------------------------------------------------------------
+// Gráficas (Chart.js)
+// ---------------------------------------------------------------------
+export const COLOR = { azul: '#2563eb', azulSuave: 'rgba(37,99,235,.15)', verde: '#16a34a', rojo: '#dc2626', naranja: '#ea580c', morado: '#7c3aed', teal: '#0d9488', gris: '#94a3b8', ambar: '#d97706', azulOsc: '#1e3a8a' };
+export const SERIE = ['#2563eb', '#0d9488', '#ea580c', '#7c3aed', '#16a34a', '#db2777', '#0891b2', '#ca8a04', '#475569'];
+const graficas = new Set();
+if (window.Chart) {
+    Chart.defaults.font.family = '"Segoe UI", system-ui, sans-serif';
+    Chart.defaults.font.size = 12;
+    Chart.defaults.color = '#4a5a70';
+    Chart.defaults.plugins.legend.labels.boxWidth = 12;
+    Chart.defaults.plugins.legend.labels.boxHeight = 12;
+    Chart.defaults.plugins.tooltip.backgroundColor = '#0b1f3a';
+    Chart.defaults.plugins.tooltip.padding = 10;
+    Chart.defaults.maintainAspectRatio = false;
+    Chart.defaults.scale.grid.color = '#eef1f6';
+}
+export function grafica(canvas, config) {
+    if (!window.Chart || !canvas) return null;
+    const c = new Chart(canvas, config);
+    graficas.add(c);
+    return c;
+}
+export function limpiarGraficas() { graficas.forEach(c => { try { c.destroy(); } catch { /* ya destruida */ } }); graficas.clear(); }
+/** Eje de porcentaje (valores en 0–1). */
+export const ejePct = (extra = {}) => ({ min: 0, max: 1, ticks: { callback: v => Math.round(v * 100) + '%' }, ...extra });
+export const tooltipPct = (ctx) => `${ctx.dataset.label}: ${fPct(ctx.parsed.y)}`;
