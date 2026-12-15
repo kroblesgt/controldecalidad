@@ -154,7 +154,7 @@ async function cargarSesion(user) {
 
 function filtrosIniciales() {
     const g = lsGet(`metricas.filtros.${S.user.uid}`, {});
-    const f = { preset: g.preset || 'mes', gran: g.gran || 'dia', area: g.area || '*', emp: g.emp || '*', desde: g.desde, hasta: g.hasta };
+    const f = { preset: g.preset || 'mes', gran: g.gran || 'dia', ns: g.ns || 'ambos', area: g.area || '*', emp: g.emp || '*', desde: g.desde, hasta: g.hasta };
     const r = rangoPreset(f.preset);
     if (r) [f.desde, f.hasta] = r;
     if (!f.desde || !f.hasta) [f.desde, f.hasta] = rangoPreset('mes');
@@ -251,6 +251,7 @@ function pintarFiltros(mod) {
         ${grupo('Periodo', `<select class="select sm" id="fPre">${presetsFijos.map(p => `<option value="${p.id}" ${f.preset === p.id ? 'selected' : ''}>${esc(p.lbl)}</option>`).join('')}${f.preset === 'custom' ? '<option value="custom" selected>Fechas elegidas</option>' : ''}</select>`)}
         ${grupo('Desde · Hasta', `<span class="range"><input type="date" id="fDe" value="${f.desde}" max="${f.hasta}"><span class="muted">al</span><input type="date" id="fHa" value="${f.hasta}" min="${f.desde}"></span>`)}
         ${grupo('Agrupar gráficas por', `<span class="seg" id="fGr">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([v, l]) => `<button data-v="${v}" class="${f.gran === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
+        ${['resumen', 'llamadas'].includes(mod.id) ? grupo('Nivel de servicio', `<span class="seg" id="fNs">${[['15', '15 s'], ['20', '20 s'], ['ambos', 'Ambos']].map(([v, l]) => `<button data-v="${v}" class="${(f.ns || 'ambos') === v ? 'on' : ''}">${l}</button>`).join('')}</span>`) : ''}
         ${areas.length > 1 ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
         ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
         ${f.preset !== 'mes' || f.gran !== 'dia' || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, por día, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
@@ -264,6 +265,7 @@ function pintarFiltros(mod) {
     };
     $('#fDe').onchange = fecha; $('#fHa').onchange = fecha;
     $('#fGr').querySelectorAll('button').forEach(b => b.onclick = () => { f.gran = b.dataset.v; pintarFiltros(mod); aplicar(); });
+    if ($('#fNs')) $('#fNs').querySelectorAll('button').forEach(b => b.onclick = () => { f.ns = b.dataset.v; pintarFiltros(mod); aplicar(); });
     if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; pintarFiltros(mod); aplicar(); };
     if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; pintarFiltros(mod); aplicar(); };
 }
