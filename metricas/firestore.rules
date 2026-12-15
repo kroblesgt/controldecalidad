@@ -38,6 +38,14 @@ service cloud.firestore {
       allow update, delete: if esAdmin();
     }
 
+    // Vistas del análisis personalizado: cada quien las suyas; las compartidas las leen todos
+    match /vistas/{id} {
+      allow read: if activo() && (resource.data.uid == request.auth.uid || resource.data.compartida == true);
+      allow create: if activo() && puede('custom') && request.resource.data.uid == request.auth.uid;
+      allow update: if activo() && (resource.data.uid == request.auth.uid || esAdmin()) && request.resource.data.uid == resource.data.uid;
+      allow delete: if activo() && (resource.data.uid == request.auth.uid || esAdmin());
+    }
+
     match /roles/{id} {
       allow read: if signedIn();
       allow write: if esAdmin();

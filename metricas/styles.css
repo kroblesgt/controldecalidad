@@ -264,3 +264,6 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .ayuda-b ul { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; }
 .ayuda-b li { margin-bottom: 3px; break-inside: avoid; }
 @media (max-width: 980px) { .ayuda-b ul { columns: 1; } }
+
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.cgrid .select { width: 100%; }

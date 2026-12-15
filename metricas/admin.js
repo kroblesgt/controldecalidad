@@ -721,9 +721,9 @@ export async function migrar() {
     const b = writeBatch(db);
     for (const [id, r] of Object.entries(ROLES_BASE)) {
         const sn = await getDoc(doc(db, 'roles', id));
-        if (sn.exists()) b.update(doc(db, 'roles', id), { modulos: [...new Set([...(sn.data().modulos || []), ...r.modulos.filter(m => ['tipif', 'adherencia', 'detalle'].includes(m))])] });
+        if (sn.exists()) b.update(doc(db, 'roles', id), { modulos: [...new Set([...(sn.data().modulos || []), ...r.modulos.filter(m => ['tipif', 'adherencia', 'detalle', 'custom'].includes(m))])] });
     }
-    b.set(doc(db, 'config', 'general'), { version: 2 }, { merge: true });
+    b.set(doc(db, 'config', 'general'), { version: 3 }, { merge: true });
     await b.commit();
 }
 /** Crea solo lo que falte: roles base, configuración general y registro de datos. */
@@ -732,7 +732,7 @@ export async function sembrarInicio() {
     if (g.exists() && m.exists() && rs.size) return;
     const b = writeBatch(db);
     if (!rs.size) for (const [id, r] of Object.entries(ROLES_BASE)) b.set(doc(db, 'roles', id), r);
-    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {}, version: 2 });
+    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {}, version: 3 });
     if (!m.exists()) b.set(doc(db, 'config', 'manifest'), { parts: {}, fuentes: {} });
     await b.commit();
 }

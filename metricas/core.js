@@ -171,6 +171,7 @@ export const MODULOS = [
     { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Cruces', permiso: 'tipif' },
     { id: 'adherencia', nombre: 'Adherencia al horario', icon: 'fa-user-clock', grupo: 'Cruces', permiso: 'adherencia' },
     { id: 'detalle', nombre: 'Detalle por llamada', icon: 'fa-magnifying-glass', grupo: 'Cruces', permiso: 'detalle' },
+    { id: 'custom', nombre: 'Análisis personalizado', icon: 'fa-table-cells', grupo: 'Personalizado', permiso: 'custom' },
     { id: 'fuentes', nombre: 'Fuentes de datos', icon: 'fa-file-excel', grupo: 'Administración', sync: true },
     { id: 'asesores', nombre: 'Asesores', icon: 'fa-id-badge', grupo: 'Administración', admin: true },
     { id: 'usuarios', nombre: 'Usuarios y roles', icon: 'fa-users-gear', grupo: 'Administración', admin: true },
@@ -184,12 +185,13 @@ export const PERMISOS = [
     { id: 'desempeno', nombre: 'Desempeño por asesor' },
     { id: 'tipif', nombre: 'Tipificaciones y recontactos', hint: 'Por asesor según su empresa; los motivos por cola solo para roles que ven todas las empresas.' },
     { id: 'adherencia', nombre: 'Adherencia al horario' },
-    { id: 'detalle', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' }
+    { id: 'detalle', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' },
+    { id: 'custom', nombre: 'Análisis personalizado', hint: 'Tabla dinámica con vistas guardadas; solo muestra datos de los módulos que el rol ya puede ver.' }
 ];
 export const ROLES_BASE = {
-    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
-    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
-    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
+    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle', 'custom'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
+    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle', 'custom'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
+    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'custom'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
 };
 export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : AREAS_BASE);
 export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);

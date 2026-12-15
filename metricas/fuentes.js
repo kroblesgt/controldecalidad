@@ -445,7 +445,9 @@ export async function leerProd(file, op = {}) {
             if (ci[0] === -1 || ci[5] === -1) throw new Error(`En la hoja "${hoja}" faltan las columnas "Llamadas Conectadas" o "Login".`);
             return;
         }
-        if (!horaria && String(r[C.rango] ?? '').trim() !== 'Total') return;
+        const esTotal = String(r[C.rango] ?? '').trim() === 'Total';
+        // Base anterior: solo filas "Total". Base nueva (por hora): se suman las horas y se ignora su fila "Total"
+        if (horaria ? esTotal : !esTotal) return;
         const id = horaria ? idDe(r[C.usuario]) : String(r[C.id] ?? '').trim(); if (!id || !/^\d{3,6}$/.test(id)) return;
         const f = fechaIso(r[C.fecha]) || fechaIso(r[C.fecha2]); if (!f) return;
         const login = secs(r[ci[5]]); if (login <= 0 && !num(r[ci[0]])) return;
@@ -458,8 +460,8 @@ export async function leerProd(file, op = {}) {
         if (!o) asesores.set(id, { nombre: nombreDe(r[C.usuario]), origen: cola, datos: false });
         else if (cola && (!o.origen || norm(o.origen) === 'pendiente')) { o.origen = cola; o.datos = false; }
     }, { quick: horaria ? null : { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
-    // TMO del día = tiempo de atención entrante ÷ llamadas entrantes (cuando la base no lo trae)
-    const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'atenE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
+    // TMO del día = conversación entrante ÷ llamadas entrantes (igual al TMO del reporte anterior; «atención» es solo el timbrado)
+    const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'convE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
     if (horaria || ci[iT] === -1) for (const v of datos.values()) v[iT] = v[iL] > 0 ? Math.round(v[iA] / v[iL]) : 0;
     for (const [k, v] of datos) if (v[5] <= 0) datos.delete(k);
     return { fuente: 'prod', datos, asesores, filas: datos.size };

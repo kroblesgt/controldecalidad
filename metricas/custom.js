@@ -1,0 +1,241 @@
+// =====================================================================
+// Métricas Call Center · Análisis personalizado (tabla dinámica + dashboard + vistas guardadas)
+// =====================================================================
+import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {
+    S, db, $, esc, ok, redondear, fInt, fDec, fPct, fMS, fHM, fNota, fNps, fFecha, clavePeriodo, etiquetaPeriodo, diaSemana, DIAS_L,
+    puede, todasEmpresas, nombreArea, nombreEmpresa, esAdmin, meta, Agg, agrupar, Datos, kpi, vacio, tabla, modal, confirmar, toast,
+    grafica, SERIE, ejePct, lsGet, lsSet
+} from './core.js';
+import { cargarMotivos, motivoDe, COLA_TXT, SUB_TXT } from './paginas.js';
+
+// ---------------------------------------------------------------------
+// Catálogo: fuentes, dimensiones y medidas
+// ---------------------------------------------------------------------
+const hDet = (r) => Math.floor(r.t / 3600);
+const DIM = {
+    fecha: { lbl: 'Fecha', fn: r => r.fecha, txt: k => fFecha(k), tiempo: true },
+    semana: { lbl: 'Semana', fn: r => clavePeriodo(r.fecha, 'semana'), txt: k => etiquetaPeriodo(k, 'semana'), tiempo: true },
+    mes: { lbl: 'Mes', fn: r => r.fecha.slice(0, 7), txt: k => etiquetaPeriodo(k, 'mes'), tiempo: true },
+    diaSem: { lbl: 'Día de la semana', fn: r => diaSemana(r.fecha), txt: k => DIAS_L[k], tiempo: true },
+    hora: { lbl: 'Hora', fn: r => r.t !== undefined ? hDet(r) : r.hora, txt: k => `${String(k).padStart(2, '0')}:00`, tiempo: true },
+    area: { lbl: 'Área', fn: r => r.area, txt: k => nombreArea(k) },
+    empresa: { lbl: 'Empresa', fn: r => r.emp || 'na', txt: k => nombreEmpresa(k) },
+    asesor: { lbl: 'Asesor', fn: r => r.nombre || '(sin asesor)', txt: k => k },
+    categoria: { lbl: 'Categoría', fn: r => r.mot >= 0 ? motivoDe(r.mot).split(' › ')[0] : 'Sin tipificar', txt: k => k },
+    motivo: { lbl: 'Motivo', fn: r => motivoDe(r.mot), txt: k => k },
+    cola: { lbl: 'Cola', fn: r => r.cola, txt: k => COLA_TXT[k] || `Cola ${k}` },
+    estado: { lbl: 'Estado de la llamada', fn: r => r.sub, txt: k => SUB_TXT[k] || '—' }
+};
+const aggDet = (rows) => {
+    const at = rows.filter(r => r.sub === 0), ev = at.filter(r => r.rec >= 0), rec = ev.filter(r => r.rec === 1).length;
+    const enc = rows.filter(r => r.nps >= 0), p1 = enc.map(r => Math.floor(r.nps / 10)).filter(x => x > 0);
+    const notas = rows.filter(r => r.nota >= 0);
+    const prom = p1.filter(x => x >= 9).length, det = p1.filter(x => x < 7).length;
+    return { llamadas: new Set(rows.map(r => r.id)).size, tramos: rows.length, atendidas: at.length, noAt: new Set(rows.filter(r => r.sub !== 0).map(r => r.id)).size,
+        recl: at.filter(r => r.recl).length, rec, frcReal: ev.length ? 1 - rec / ev.length : null, encuestas: enc.length,
+        nps: p1.length ? (prom - det) / p1.length * 100 : null, detr: det, nota: notas.length ? notas.reduce((s, r) => s + r.nota, 0) / notas.length : null, nNotas: notas.length,
+        durProm: at.length ? at.reduce((s, r) => s + r.dur, 0) / at.length : null };
+};
+const T = ['fecha', 'semana', 'mes', 'diaSem'];
+const FUENTES = [
+    { id: 'colas', lbl: 'Llamadas por cola y hora', ds: 'colas', agg: Agg.colas, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'hora', 'area'], medidas: [
+        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['aband', 'Abandonadas', fInt], ['atencion', '% Atención', fPct], ['servicio', '% Servicio 15 s', fPct],
+        ['abandono', '% Abandono', fPct], ['asa', 'Espera promedio', fMS], ['convProm', 'Conversación promedio', fMS]] },
+    { id: 'c20', lbl: 'Servicio a 20 s por cola', ds: 'c20', agg: Agg.c20, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'area'], medidas: [
+        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['servicio20', '% Servicio 20 s', fPct]] },
+    { id: 'prod', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+        ['llam', 'Llamadas entrantes', fInt], ['llamS', 'Llamadas salientes', fInt], ['lph', 'Llamadas por hora', v => fDec(v, 2)], ['tmo', 'TMO', fMS], ['login', 'Horas de login', fHM],
+        ['loginDia', 'Login por día', fHM], ['pOcio', '% Ocio', fPct], ['pAdmin', '% Administrativo', fPct], ['pBano', '% Baño', fPct], ['pCoach', '% Coaching', fPct],
+        ['convProm', 'Conversación promedio', fMS], ['holdProm', 'Hold promedio', fMS], ['acwProm', 'Postview promedio', fMS], ['perdE', 'Sonaron sin contestar', fInt], ['dias', 'Días con login', fInt]] },
+    { id: 'notas', lbl: 'Notas de calidad (Sento)', ds: 'notas', agg: Agg.notas, req: () => puede('notas') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+        ['nota', 'Nota promedio', fNota], ['n', 'Llamadas evaluadas', fInt]] },
+    { id: 'nps', lbl: 'NPS y FRC por asesor', ds: 'nps', agg: Agg.nps, req: () => puede('nps') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+        ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['resp', 'Respuestas PRE1', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt], ['tasa', '% Respuesta', fPct]] },
+    { id: 'npsa', lbl: 'NPS y FRC por cola', ds: 'npsa', agg: Agg.nps, req: () => (puede('nps') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area'], medidas: [
+        ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt]] },
+    { id: 'llam', lbl: 'Llamadas por asesor (recontactos y tipificación)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+        ['at', 'Atendidas', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['pTip', '% Tipificadas', fPct], ['recl', 'Reclamos', fInt], ['pRecl', '% Reclamos', fPct],
+        ['perd', 'Sonaron sin contestar', fInt], ['durProm', 'Duración promedio', fMS]] },
+    { id: 'tipa', lbl: 'Motivos por cola', ds: 'tipa', agg: Agg.tipa, req: () => (puede('tipif') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area', 'categoria', 'motivo'], medidas: [
+        ['n', 'Llamadas', fInt], ['recl', 'Reclamos', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['nota', 'Nota Sento', fNota]] },
+    { id: 'adh', lbl: 'Adherencia al horario', ds: 'adh', agg: rows => Agg.adh(rows, meta('tolerancia') ?? 5), req: () => puede('adherencia') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+        ['puntualidad', '% Días puntuales', fPct], ['tardes', 'Entradas tarde', fInt], ['minTarde', 'Minutos tarde', fInt], ['antes', 'Salidas antes', fInt], ['minAntes', 'Minutos antes', fInt],
+        ['aus', 'Programado sin conexión', fInt], ['dias', 'Días programados', fInt], ['pConect', '% Conectado vs programado', fPct]] },
+    { id: 'det', lbl: 'Detalle por llamada (máx. 31 días)', ds: 'det', agg: aggDet, req: () => puede('detalle') && todasEmpresas(), dims: [...T, 'hora', 'area', 'cola', 'asesor', 'estado', 'categoria', 'motivo'], medidas: [
+        ['llamadas', 'Llamadas', fInt], ['atendidas', 'Atendidas', fInt], ['noAt', 'No atendidas', fInt], ['recl', 'Reclamos', fInt], ['rec', 'Recontactos', fInt], ['frcReal', 'FRC real', fPct],
+        ['encuestas', 'Encuestas', fInt], ['nps', 'NPS', fNps], ['detr', 'Detractores', fInt], ['nota', 'Nota Sento', fNota], ['durProm', 'Duración promedio', fMS]] }
+];
+const GRAFICAS = [['bar', 'Barras'], ['barh', 'Barras horizontales'], ['line', 'Líneas'], ['none', 'Sin gráfica']];
+const LIMITES = [[0, 'Todos'], [10, 'Primeros 10'], [20, 'Primeros 20'], [50, 'Primeros 50']];
+const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true });
+
+// ---------------------------------------------------------------------
+// Vistas guardadas (colección «vistas»)
+// ---------------------------------------------------------------------
+async function listarVistas() {
+    const uid = S.user.uid, out = new Map();
+    const [mias, comp] = await Promise.all([getDocs(query(collection(db, 'vistas'), where('uid', '==', uid))), getDocs(query(collection(db, 'vistas'), where('compartida', '==', true))).catch(() => ({ docs: [] }))]);
+    [...mias.docs, ...comp.docs].forEach(d => out.set(d.id, { id: d.id, ...d.data() }));
+    return [...out.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+}
+
+// ---------------------------------------------------------------------
+// Página
+// ---------------------------------------------------------------------
+let CFG = null, VISTA = null;
+export async function custom(el, ctx) {
+    const fuentes = FUENTES.filter(f => f.req());
+    if (!fuentes.length) { el.innerHTML = vacio('Sin datos disponibles', 'Tu rol no tiene módulos con datos para analizar.', 'fa-lock'); return; }
+    CFG = CFG || lsGet(`metricas.custom.${S.user.uid}`, null) || nueva();
+    if (!fuentes.some(f => f.id === CFG.fuente)) CFG = { ...nueva(), fuente: fuentes[0].id, filas: fuentes[0].dims.includes('asesor') ? 'asesor' : 'fecha', medidas: [fuentes[0].medidas[0][0]] };
+    let vistas = [];
+    try { vistas = await listarVistas(); } catch (e) { console.warn('Vistas', e); }
+    if (!ctx.vigente()) return;
+    const F = () => FUENTES.find(f => f.id === CFG.fuente);
+    const opt = (lista, sel) => lista.map(([v, t]) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+    const pintarPanel = () => {
+        const f = F();
+        el.innerHTML = `
+        <div class="card"><div class="card-h"><div><h3>${VISTA ? esc(VISTA.nombre) : 'Nueva vista'}</h3><div class="sub">${VISTA ? `${VISTA.uid === S.user.uid ? 'Tuya' : 'Compartida por ' + esc(VISTA.autor || '')}${VISTA.compartida ? ' · visible para todos' : ''}` : 'Arma tu tabla y guárdala como vista para volver a usarla'}</div></div>
+            <div class="tools">
+                <select class="select sm" id="cVista"><option value="">Vistas guardadas…</option>${vistas.map(v => `<option value="${v.id}" ${VISTA?.id === v.id ? 'selected' : ''}>${esc(v.nombre)}${v.uid !== S.user.uid ? ' (compartida)' : ''}</option>`).join('')}</select>
+                <button class="btn sm" id="cNueva"><i class="fas fa-plus"></i> Nueva</button>
+                <button class="btn sm primary" id="cGuardar"><i class="fas fa-floppy-disk"></i> ${VISTA && (VISTA.uid === S.user.uid || esAdmin()) ? 'Guardar' : 'Guardar como vista'}</button>
+                ${VISTA && (VISTA.uid === S.user.uid || esAdmin()) ? '<button class="btn sm ghost" id="cMas" title="Renombrar, compartir o eliminar"><i class="fas fa-ellipsis"></i></button>' : ''}
+            </div></div>
+            <div class="card-b"><div class="cgrid">
+                <div class="fgrp"><label>Datos</label><select class="select sm" id="cFuente">${opt(fuentes.map(x => [x.id, x.lbl]), CFG.fuente)}</select></div>
+                <div class="fgrp"><label>Filas</label><select class="select sm" id="cFilas">${opt(f.dims.map(d => [d, DIM[d].lbl]), CFG.filas)}</select></div>
+                <div class="fgrp"><label>Columnas (opcional)</label><select class="select sm" id="cCols"><option value="">— Ninguna —</option>${opt(f.dims.filter(d => d !== CFG.filas).map(d => [d, DIM[d].lbl]), CFG.columnas)}</select></div>
+                <div class="fgrp"><label>Gráfica</label><select class="select sm" id="cGraf">${opt(GRAFICAS, CFG.grafica)}</select></div>
+                <div class="fgrp"><label>Mostrar</label><select class="select sm" id="cLim">${opt(LIMITES, CFG.limite)}</select></div>
+                <div class="fgrp"><label>Formato</label><label class="check" style="height:32px"><input type="checkbox" id="cDash" ${CFG.dashboard ? 'checked' : ''}> Tarjetas de totales</label></div>
+            </div>
+            <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
+                <div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
+            <p class="muted" style="font-size:12px;margin:10px 0 0">Usa el periodo, el área y la empresa de los filtros de arriba. Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
+        </div></div>
+        <div id="cRes" class="content-in"></div>`;
+        const cambio = () => { lsSet(`metricas.custom.${S.user.uid}`, CFG); pintarPanel(); calcular(); };
+        $('#cFuente', el).onchange = (e) => { const nf = FUENTES.find(x => x.id === e.target.value); CFG.fuente = nf.id; if (!nf.dims.includes(CFG.filas)) CFG.filas = nf.dims.includes('asesor') ? 'asesor' : 'fecha'; if (!nf.dims.includes(CFG.columnas)) CFG.columnas = ''; CFG.medidas = CFG.medidas.filter(m => nf.medidas.some(x => x[0] === m)); if (!CFG.medidas.length) CFG.medidas = [nf.medidas[0][0]]; cambio(); };
+        $('#cFilas', el).onchange = (e) => { CFG.filas = e.target.value; if (CFG.columnas === CFG.filas) CFG.columnas = ''; cambio(); };
+        $('#cCols', el).onchange = (e) => { CFG.columnas = e.target.value; cambio(); };
+        $('#cGraf', el).onchange = (e) => { CFG.grafica = e.target.value; cambio(); };
+        $('#cLim', el).onchange = (e) => { CFG.limite = Number(e.target.value); cambio(); };
+        $('#cDash', el).onchange = (e) => { CFG.dashboard = e.target.checked; cambio(); };
+        el.querySelectorAll('input[name="cMed"]').forEach(i => i.onchange = () => { const s = [...el.querySelectorAll('input[name="cMed"]:checked')].map(x => x.value); if (!s.length) { i.checked = true; return; } CFG.medidas = F().medidas.map(m => m[0]).filter(m => s.includes(m)); cambio(); });
+        $('#cVista', el).onchange = (e) => { const v = vistas.find(x => x.id === e.target.value); if (!v) return; VISTA = v; CFG = { ...nueva(), ...v.config }; aplicarFiltrosVista(v); };
+        $('#cNueva', el).onclick = () => { VISTA = null; CFG = nueva(); if (!fuentes.some(x => x.id === CFG.fuente)) CFG.fuente = fuentes[0].id; cambio(); };
+        $('#cGuardar', el).onclick = () => guardar();
+        if ($('#cMas', el)) $('#cMas', el).onclick = () => opciones();
+    };
+    /** Al abrir una vista con periodo guardado, se aplica a los filtros de arriba */
+    const aplicarFiltrosVista = (v) => {
+        if (v.filtros && window.metricasFiltros) window.metricasFiltros(v.filtros);
+        else { pintarPanel(); calcular(); }
+    };
+    const guardar = () => {
+        const propia = VISTA && (VISTA.uid === S.user.uid || esAdmin());
+        modal({
+            titulo: propia ? 'Guardar vista' : 'Guardar como vista',
+            cuerpo: `<div class="field"><label>Nombre</label><input class="input" id="vn" value="${esc(VISTA?.nombre || '')}" placeholder="Ej.: TMO semanal de ST"></div>
+                <label class="check"><input type="checkbox" id="vp" ${VISTA?.filtros ? 'checked' : ''}> Guardar también el periodo, área y empresa de los filtros</label>
+                <label class="check" style="margin-top:8px"><input type="checkbox" id="vc" ${VISTA?.compartida ? 'checked' : ''}> Compartir con todos los usuarios (cada quien ve solo los datos que su rol permite)</label>`,
+            botones: [{ txt: 'Cancelar' }, ...(propia ? [{ txt: 'Guardar como nueva', accion: (c, m) => grabar(m, false) }] : []), { txt: 'Guardar', cls: 'primary', accion: (c, m) => grabar(m, propia) }]
+        });
+    };
+    const grabar = async (m, actualizar) => {
+        const nombre = m.querySelector('#vn').value.trim();
+        if (!nombre) { toast('Escribe un nombre para la vista.', 'warn'); return false; }
+        const f = S.filtros;
+        const data = { nombre, config: { ...CFG }, compartida: m.querySelector('#vc').checked, actualizado: new Date().toISOString(),
+            filtros: m.querySelector('#vp').checked ? { preset: f.preset, desde: f.desde, hasta: f.hasta, gran: f.gran, area: f.area, emp: f.emp } : null };
+        try {
+            if (actualizar) { await updateDoc(doc(db, 'vistas', VISTA.id), data); VISTA = { ...VISTA, ...data }; }
+            else { const r = await addDoc(collection(db, 'vistas'), { ...data, uid: S.user.uid, autor: S.perfil?.nombre || '', creado: data.actualizado }); VISTA = { id: r.id, ...data, uid: S.user.uid, autor: S.perfil?.nombre || '' }; }
+            vistas = await listarVistas(); toast('Vista guardada.'); pintarPanel(); calcular();
+        } catch (e) { console.error(e); toast('No se pudo guardar: ' + e.message, 'error'); return false; }
+    };
+    const opciones = () => {
+        const mm = modal({
+            titulo: VISTA.nombre, sub: 'Opciones de la vista',
+            cuerpo: '<p style="margin-top:0">Para cambiar el nombre o compartirla usa «Guardar». Eliminarla no borra datos, solo la vista.</p>',
+            botones: [{ txt: '<i class="fas fa-trash"></i> Eliminar vista', cls: 'danger', accion: async () => {
+                if (!(await confirmar('Eliminar vista', `¿Eliminar <b>${esc(VISTA.nombre)}</b>?`, 'Eliminar', 'danger'))) return false;
+                try { await deleteDoc(doc(db, 'vistas', VISTA.id)); VISTA = null; vistas = await listarVistas(); toast('Vista eliminada.'); pintarPanel(); calcular(); } catch (e) { toast(e.message, 'error'); }
+            } }, { txt: 'Cerrar' }]
+        });
+        return mm;
+    };
+    // -----------------------------------------------------------------
+    const calcular = async () => {
+        const res = $('#cRes', el); const f = F();
+        res.innerHTML = '<div class="card"><div class="card-b"><div class="skeleton" style="height:260px"></div></div></div>';
+        let desde = ctx.desde; const hasta = ctx.hasta;
+        if (f.id === 'det') { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
+        const [, rows] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, { area: ctx.area, emp: ctx.emp })]);
+        if (!ctx.vigente() || !$('#cRes', el)) return;
+        if (!rows.length) { res.innerHTML = vacio('No hay datos con esta selección', 'Prueba con otro periodo, área o fuente de datos.', 'fa-table-cells'); return; }
+        const dF = DIM[CFG.filas], dC = CFG.columnas ? DIM[CFG.columnas] : null;
+        const meds = f.medidas.filter(m => CFG.medidas.includes(m[0]));
+        const total = f.agg(rows);
+        let grupos = [...agrupar(rows, dF.fn)].map(([k, v]) => ({ k, etiqueta: dF.txt(k), filas: v, ...f.agg(v) }));
+        const m0 = meds[0][0];
+        grupos.sort(dF.tiempo ? (a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) : (a, b) => (b[m0] ?? -Infinity) - (a[m0] ?? -Infinity));
+        if (CFG.limite && !dF.tiempo) grupos = grupos.slice(0, CFG.limite);
+        let colsVal = [];
+        if (dC) {
+            colsVal = [...new Set(rows.map(dC.fn))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+            if (colsVal.length > 40) colsVal = colsVal.slice(0, 40);
+            for (const g of grupos) { const sub = agrupar(g.filas, dC.fn); g.c = {}; for (const cv of colsVal) { const v = sub.get(cv); g.c[cv] = v ? f.agg(v)[m0] : null; } }
+        }
+        // Tarjetas
+        let html = '';
+        if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt })).join('')}</div>`;
+        const titulo = dC ? `${meds[0][1]} por ${dF.lbl.toLowerCase()} y ${dC.lbl.toLowerCase()}` : `${meds.map(m => m[1]).join(', ')} por ${dF.lbl.toLowerCase()}`;
+        const nG = grupos.length, alto = CFG.grafica === 'barh' ? Math.max(260, Math.min(nG, 50) * 24 + 60) : 340;
+        if (CFG.grafica !== 'none') html += `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3><div class="sub">Del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}</div></div></div><div class="card-b"><div class="chart-box" style="height:${alto}px"><canvas id="cG"></canvas></div></div></div>`;
+        html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
+        res.innerHTML = html;
+        // Gráfica
+        if (CFG.grafica !== 'none') {
+            const horiz = CFG.grafica === 'barh', tipo = horiz ? 'bar' : CFG.grafica;
+            let datasets, ejes = {};
+            const esPct = (fmt) => fmt === fPct;
+            if (dC) {
+                const series = colsVal.slice(0, 9);
+                datasets = series.map((cv, i) => ({ label: dC.txt(cv), data: grupos.map(g => g.c[cv]), backgroundColor: SERIE[i % SERIE.length], borderColor: SERIE[i % SERIE.length], tension: .3, pointRadius: 2 }));
+                ejes[horiz ? 'x' : 'y'] = esPct(meds[0][2]) ? ejePct({ max: undefined }) : { beginAtZero: true };
+            } else {
+                const dos = meds.slice(0, 3);
+                const pctPrin = esPct(dos[0][2]);
+                datasets = dos.map(([k, t, fmt], i) => {
+                    const otroEje = i > 0 && esPct(fmt) !== pctPrin;
+                    return { label: t, data: grupos.map(g => ok(g[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g[k]) : g[k]) : null), backgroundColor: SERIE[i], borderColor: SERIE[i], tension: .3, pointRadius: 2,
+                        [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
+                });
+                ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
+                if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? {} : ejePct({ max: undefined })) };
+            }
+            const fmtTip = (c) => { const fmt = dC ? meds[0][2] : meds[c.datasetIndex]?.[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
+            grafica(document.getElementById('cG'), {
+                type: tipo, data: { labels: grupos.map(g => String(g.etiqueta)), datasets },
+                options: { indexAxis: horiz ? 'y' : 'x', spanGaps: true, interaction: { mode: 'index', intersect: false },
+                    scales: { ...ejes, [horiz ? 'y' : 'x']: { grid: { display: false }, ticks: { autoSkip: !horiz, font: { size: 11 } } } },
+                    plugins: { tooltip: { callbacks: { label: fmtTip } } } }
+            });
+        }
+        // Tabla
+        const colsT = [{ k: 'etiqueta', lbl: dF.lbl, first: true, ...(dF.tiempo ? { exp: g => g.etiqueta } : {}) }];
+        if (dC) colsVal.forEach(cv => colsT.push({ k: 'c_' + cv, lbl: String(dC.txt(cv)), cls: 'r', fmt: meds[0][2] }));
+        if (dC) colsT.push({ k: m0, lbl: 'Total', cls: 'r', fmt: meds[0][2] });
+        else meds.forEach(([k, t, fmt]) => colsT.push({ k, lbl: t, cls: 'r', fmt }));
+        const filasT = grupos.map(g => { const o = { ...g }; if (dC) colsVal.forEach(cv => { o['c_' + cv] = g.c[cv]; }); delete o.filas; return o; });
+        const tot = { etiqueta: 'Total', ...total };
+        if (dC) { const sub = agrupar(rows, dC.fn); colsVal.forEach(cv => { tot['c_' + cv] = sub.get(cv) ? f.agg(sub.get(cv))[m0] : null; }); }
+        tabla(document.getElementById('cT'), colsT, { filas: filasT, total: tot, buscar: ['etiqueta'], exportar: VISTA?.nombre || 'Análisis personalizado', hoja: 'Datos', filasMax: 500 });
+    };
+    pintarPanel();
+    calcular();
+}
