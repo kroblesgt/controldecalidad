@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db
+    grafica, COLOR, SERIE, ejePct, db, verNS
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -56,8 +56,8 @@ export async function resumen(el, ctx) {
     const tarjetas = [];
     if (vm) tarjetas.push(
         kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: C.tot || null, anterior: CA.tot || null, nota: `${fInt(C.at)} atendidas` }),
-        kpi({ lbl: '% Servicio (15 s)', icon: 'fa-gauge-high', valor: C.servicio, anterior: CA.servicio, fmt: fPct, est: estado('servicio', C.servicio, ar), metaTxt: metaTexto('servicio', ar, fPct) }),
-        kpi({ lbl: '% Servicio (20 s)', icon: 'fa-gauge', valor: C20.servicio20, anterior: C20A.servicio20, fmt: fPct, est: estado('servicio20', C20.servicio20, ar), metaTxt: metaTexto('servicio20', ar, fPct) }),
+        ...(verNS('15') ? [kpi({ lbl: '% Servicio (15 s)', icon: 'fa-gauge-high', valor: C.servicio, anterior: CA.servicio, fmt: fPct, est: estado('servicio', C.servicio, ar), metaTxt: metaTexto('servicio', ar, fPct) })] : []),
+        ...(verNS('20') ? [kpi({ lbl: '% Servicio (20 s)', icon: 'fa-gauge', valor: C20.servicio20, anterior: C20A.servicio20, fmt: fPct, est: estado('servicio20', C20.servicio20, ar), metaTxt: metaTexto('servicio20', ar, fPct) })] : []),
         kpi({ lbl: '% Abandono', icon: 'fa-phone-slash', valor: C.abandono, anterior: CA.abandono, fmt: fPct, mejor: -1, est: estado('abandono', C.abandono, ar), metaTxt: metaTexto('abandono', ar, fPct) }));
     if (vp) tarjetas.push(
         kpi({ lbl: 'Llamadas por hora', icon: 'fa-headset', valor: P.lph, anterior: PA.lph, fmt: v => fDec(v, 1), est: estado('lph', P.lph, ar), metaTxt: metaTexto('lph', ar, v => fDec(v, 1)), nota: `${fInt(new Set(prod.map(r => r.a)).size)} asesores` }),
@@ -77,14 +77,15 @@ export async function resumen(el, ctx) {
         ${multiArea ? card('Comparativo por área', 'Mismo periodo; la comparación con el periodo anterior está en las tarjetas', '<div id="tArea"></div>') : ''}
         ${!vm && vp ? card('Llamadas por hora del equipo', `Por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, prod.length ? canvas('gProd') : sinPeriodo()) : ''}`;
     if (vm && colas.length) {
-        const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(colas, ctx.gran, Agg.colas);
+        const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(colas, ctx.gran, Agg.colas), m20r = porPeriodo(c20, ctx.gran, Agg.c20);
         grafica(document.getElementById('gLlam'), {
             type: 'bar',
             data: {
                 labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
                     { label: 'Atendidas', data: ks.map(k => m.get(k)?.at ?? null), backgroundColor: COLOR.azul, stack: 's', order: 2 },
                     { label: 'Abandonadas', data: ks.map(k => m.get(k)?.aband ?? null), backgroundColor: '#f6a5a5', stack: 's', order: 2 },
-                    { type: 'line', label: '% Servicio (15 s)', data: ks.map(k => m.get(k)?.servicio ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 }
+                    ...(verNS('15') ? [{ type: 'line', label: '% Servicio (15 s)', data: ks.map(k => m.get(k)?.servicio ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 }] : []),
+                    ...(verNS('20') ? [{ type: 'line', label: '% Servicio (20 s)', data: ks.map(k => m20r.get(k)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 }] : [])
                 ]
             },
             options: { interaction: { mode: 'index', intersect: false }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true }, y2: { position: 'right', ...ejePct(), grid: { drawOnChartArea: false } } },
@@ -116,8 +117,8 @@ export async function resumen(el, ctx) {
         }).filter(f => f.tot || f.lph || f.nota || f.nps);
         const cols = [
             { k: 'nombre', lbl: 'Área', first: true, html: f => `<span class="name">${esc(f.nombre)}</span>` },
-            ...(vm ? [{ k: 'tot', lbl: 'Entrantes', cls: 'r', fmt: fInt }, { k: 'servicio', lbl: '% Servicio 15 s', cls: 'r', fmt: fPct, est: f => estado('servicio', f.servicio, f.area) },
-                { k: 'servicio20', lbl: '% Servicio 20 s', cls: 'r', fmt: fPct, est: f => estado('servicio20', f.servicio20, f.area) }, { k: 'abandono', lbl: '% Abandono', cls: 'r', fmt: fPct, est: f => estado('abandono', f.abandono, f.area) }] : []),
+            ...(vm ? [{ k: 'tot', lbl: 'Entrantes', cls: 'r', fmt: fInt }, ...(verNS('15') ? [{ k: 'servicio', lbl: '% Servicio 15 s', cls: 'r', fmt: fPct, est: f => estado('servicio', f.servicio, f.area) }] : []),
+                ...(verNS('20') ? [{ k: 'servicio20', lbl: '% Servicio 20 s', cls: 'r', fmt: fPct, est: f => estado('servicio20', f.servicio20, f.area) }] : []), { k: 'abandono', lbl: '% Abandono', cls: 'r', fmt: fPct, est: f => estado('abandono', f.abandono, f.area) }] : []),
             ...(vp ? [{ k: 'asesores', lbl: 'Asesores', cls: 'r', fmt: fInt }, { k: 'lph', lbl: 'Llam./hora', cls: 'r', fmt: v => fDec(v, 2), est: f => estado('lph', f.lph, f.area) }, { k: 'tmo', lbl: 'TMO', cls: 'r', fmt: fMS, est: f => estado('tmo', f.tmo, f.area) }] : []),
             ...(vn ? [{ k: 'nota', lbl: 'Nota', cls: 'r', fmt: fNota, est: f => estado('nota', f.nota, f.area) }] : []),
             ...(vs ? [{ k: 'nps', lbl: 'NPS', cls: 'r', fmt: fNps, est: f => estado('nps', f.nps, f.area) }, { k: 'frc', lbl: 'FRC', cls: 'r', fmt: fPct, est: f => estado('frc', f.frc, f.area) }] : [])
@@ -141,30 +142,30 @@ export async function llamadas(el, ctx) {
             ${kpi({ lbl: 'Entrantes', icon: 'fa-phone', valor: C.tot, anterior: CA.tot || null })}
             ${kpi({ lbl: 'Atendidas', icon: 'fa-phone-volume', valor: C.at, anterior: CA.at || null, nota: `${fInt(C.aband)} abandonadas` })}
             ${kpi({ lbl: '% Atención', icon: 'fa-headset', valor: C.atencion, anterior: CA.atencion, fmt: fPct, est: estado('atencion', C.atencion, ar), metaTxt: metaTexto('atencion', ar, fPct) })}
-            ${kpi({ lbl: '% Servicio (15 s)', icon: 'fa-gauge-high', valor: C.servicio, anterior: CA.servicio, fmt: fPct, est: estado('servicio', C.servicio, ar), metaTxt: metaTexto('servicio', ar, fPct) })}
-            ${kpi({ lbl: '% Servicio (20 s)', icon: 'fa-gauge', valor: C2.servicio20, anterior: C2A.servicio20, fmt: fPct, est: estado('servicio20', C2.servicio20, ar), metaTxt: metaTexto('servicio20', ar, fPct) })}
+            ${verNS('15') ? kpi({ lbl: '% Servicio (15 s)', icon: 'fa-gauge-high', valor: C.servicio, anterior: CA.servicio, fmt: fPct, est: estado('servicio', C.servicio, ar), metaTxt: metaTexto('servicio', ar, fPct) }) : ''}
+            ${verNS('20') ? kpi({ lbl: '% Servicio (20 s)', icon: 'fa-gauge', valor: C2.servicio20, anterior: C2A.servicio20, fmt: fPct, est: estado('servicio20', C2.servicio20, ar), metaTxt: metaTexto('servicio20', ar, fPct) }) : ''}
             ${kpi({ lbl: '% Abandono', icon: 'fa-phone-slash', valor: C.abandono, anterior: CA.abandono, fmt: fPct, mejor: -1, est: estado('abandono', C.abandono, ar), metaTxt: metaTexto('abandono', ar, fPct) })}
             ${kpi({ lbl: 'Espera promedio', icon: 'fa-hourglass-half', valor: C.asa, anterior: CA.asa, fmt: fMS, mejor: -1, nota: 'Tiempo en cola de las atendidas' })}
             ${kpi({ lbl: 'Conversación promedio', icon: 'fa-comments', valor: C.convProm, anterior: CA.convProm, fmt: fMS, mejor: -1 })}
         </div>
         ${card('Tendencia', `Atendidas, abandonadas y nivel de servicio por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTend', 'lg'))}
         <div class="grid c2">
-            ${card('Perfil por hora', 'Llamadas promedio por día en cada hora y su nivel de servicio', canvas('gHora'))}
-            ${card('Servicio por día de la semana y hora', '% de servicio (15 s); al pasar el cursor, llamadas promedio', '<div id="hm" style="overflow:auto"></div>')}
+            ${card('Perfil por hora', verNS('15') ? 'Llamadas promedio por día en cada hora y su nivel de servicio a 15 s' : 'Llamadas promedio por día en cada hora. Por hora solo hay servicio a 15 s (la base por hora de 20 s viene vacía)', canvas('gHora'))}
+            ${card('Servicio por día de la semana y hora', '% de servicio a 15 s (por hora no hay datos de 20 s); al pasar el cursor, llamadas promedio', '<div id="hm" style="overflow:auto"></div>')}
         </div>
         ${card('Detalle por periodo', '', '<div id="tPer"></div>')}
         ${ctx.area === '*' && areasVisibles().length > 1 ? card('Detalle por área', '', '<div id="tArea"></div>') : ''}`;
     // Tendencia
     const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.colas), m20 = porPeriodo(r20, ctx.gran, Agg.c20);
-    const metaS = meta('servicio', ar);
+    const metaS = meta(verNS('15') ? 'servicio' : 'servicio20', ar);
     grafica(document.getElementById('gTend'), {
         type: 'bar',
         data: {
             labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
                 { label: 'Atendidas', data: ks.map(k => m.get(k)?.at ?? null), backgroundColor: COLOR.azul, stack: 's', order: 3 },
                 { label: 'Abandonadas', data: ks.map(k => m.get(k)?.aband ?? null), backgroundColor: '#f6a5a5', stack: 's', order: 3 },
-                { type: 'line', label: '% Servicio (15 s)', data: ks.map(k => m.get(k)?.servicio ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 },
-                { type: 'line', label: '% Servicio (20 s)', data: ks.map(k => m20.get(k)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], yAxisID: 'y2', tension: .3, pointRadius: 0, order: 1 },
+                ...(verNS('15') ? [{ type: 'line', label: '% Servicio (15 s)', data: ks.map(k => m.get(k)?.servicio ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 }] : []),
+                ...(verNS('20') ? [{ type: 'line', label: '% Servicio (20 s)', data: ks.map(k => m20.get(k)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 }] : []),
                 { type: 'line', label: '% Atención', data: ks.map(k => m.get(k)?.atencion ?? null), borderColor: COLOR.azulOsc, backgroundColor: COLOR.azulOsc, yAxisID: 'y2', tension: .3, pointRadius: 2, order: 1 },
                 ...(ok(metaS) ? [{ type: 'line', label: 'Meta de servicio', data: ks.map(() => metaS), borderColor: 'rgba(22,163,74,.45)', borderDash: [2, 4], pointRadius: 0, yAxisID: 'y2', order: 0 }] : [])
             ]
@@ -180,7 +181,7 @@ export async function llamadas(el, ctx) {
         type: 'bar',
         data: { labels: horas.map(h => `${h}:00`), datasets: [
             { label: 'Llamadas por día', data: horas.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(37,99,235,.75)', order: 2 },
-            { type: 'line', label: '% Servicio (15 s)', data: horas.map(h => mh.get(h).servicio), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, order: 1 }
+            ...(verNS('15') ? [{ type: 'line', label: '% Servicio (15 s)', data: horas.map(h => mh.get(h).servicio), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, order: 1 }] : [])
         ] },
         options: { interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true }, y2: { position: 'right', ...ejePct(), grid: { drawOnChartArea: false } } },
             plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label}: ${fPct(c.parsed.y)}` : `${c.dataset.label}: ${fDec(c.parsed.y, 1)}` } } } }
@@ -201,8 +202,8 @@ export async function llamadas(el, ctx) {
         { k: 'k', lbl: 'Periodo', first: true, html: f => `<span class="name">${esc(etiquetaPeriodo(f.k, ctx.gran))}<small>${esc(f.periodo)}</small></span>`, exp: f => f.periodo },
         { k: 'tot', lbl: 'Entrantes', cls: 'r', fmt: fInt }, { k: 'at', lbl: 'Atendidas', cls: 'r', fmt: fInt }, { k: 'aband', lbl: 'Abandonadas', cls: 'r', fmt: fInt },
         { k: 'atencion', lbl: '% Atención', cls: 'r', fmt: fPct, est: f => estado('atencion', f.atencion, ar) },
-        { k: 'servicio', lbl: '% Servicio 15 s', cls: 'r', fmt: fPct, est: f => estado('servicio', f.servicio, ar) },
-        { k: 'servicio20', lbl: '% Servicio 20 s', cls: 'r', fmt: fPct, est: f => estado('servicio20', f.servicio20, ar) },
+        ...(verNS('15') ? [{ k: 'servicio', lbl: '% Servicio 15 s', cls: 'r', fmt: fPct, est: f => estado('servicio', f.servicio, ar) }] : []),
+        ...(verNS('20') ? [{ k: 'servicio20', lbl: '% Servicio 20 s', cls: 'r', fmt: fPct, est: f => estado('servicio20', f.servicio20, ar) }] : []),
         { k: 'abandono', lbl: '% Abandono', cls: 'r', fmt: fPct, est: f => estado('abandono', f.abandono, ar) },
         { k: 'asa', lbl: 'Espera prom.', cls: 'r', fmt: fMS }, { k: 'convProm', lbl: 'Conversación prom.', cls: 'r', fmt: fMS }
     ];

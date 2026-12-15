@@ -197,6 +197,8 @@ export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : ARE
 export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);
 export const nombreEmpresa = (id) => EMPRESAS.find(e => e.id === id)?.nombre || id;
 export const esAdmin = () => S.perfil?.rol === 'admin';
+/** Nivel de servicio que se muestra: 15 s, 20 s o ambos (filtro de arriba). */
+export const verNS = (x) => { const v = S.filtros?.ns || 'ambos'; return v === 'ambos' || v === x; };
 export const puede = (m) => esAdmin() || !!S.rol?.modulos?.includes(m);
 export const puedeSincronizar = () => esAdmin() || !!S.rol?.sincronizar;
 export const puedeExportar = () => esAdmin() || !!S.rol?.exportar;
@@ -594,8 +596,10 @@ if (window.Chart) {
         id: 'valores',
         afterDatasetsDraw(chart) {
             const { ctx } = chart, horiz = chart.options.indexAxis === 'y';
+            let nLinea = 0;
             chart.data.datasets.forEach((ds, i) => {
                 const m = chart.getDatasetMeta(i);
+                const abajo = m.type === 'line' && !/^meta/i.test(ds.label || '') && !m.hidden && (nLinea++ % 2 === 1);   // líneas alternas: etiqueta abajo del punto
                 if (m.hidden || ds.etiquetas === false || /^meta/i.test(ds.label || '')) return;
                 const tipo = m.type, n = (ds.data || []).length;
                 if (tipo !== 'bar' && tipo !== 'line') return;
@@ -618,7 +622,8 @@ if (window.Chart) {
                             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                             ctx.fillStyle = '#fff'; ctx.fillText(txt, x, (el.y + el.base) / 2); return;
                         } else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 3; }
-                    } else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
+                    } else if (abajo) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; y += 6; }
+                    else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
                     ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';
                     ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
                 });
