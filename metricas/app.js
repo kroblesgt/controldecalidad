@@ -4,7 +4,7 @@
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
-    S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio,
+    S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio, mensajeAuth,
     MODULOS, puedeVerModulo, esAdmin, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
     PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache
 } from './core.js';
@@ -41,9 +41,17 @@ function pantallaSinConfig() {
         <div class="alert info"><i class="fas fa-circle-info"></i><div>Falta agregar la configuración del proyecto (el bloque <b>firebaseConfig</b>). En cuanto se publique, aquí aparecerá la pantalla para crear la cuenta de administrador.</div></div>`);
 }
 
+function pantallaSinReglas() {
+    app.innerHTML = marca(`<h2>Falta un paso en Firebase</h2><p class="sub">Firebase todavía no permite que la app lea sus datos.</p>
+        <div class="alert warn"><i class="fas fa-shield-halved"></i><div>Publica las reglas de seguridad: en la consola de Firebase, <b>Firestore Database → Reglas</b>, pega completo el texto de «Reglas Firestore - Métricas» y pulsa <b>Publicar</b>.</div></div>
+        <button class="btn primary block" id="rr"><i class="fas fa-rotate"></i> Ya las publiqué, volver a intentar</button>`);
+    $('#rr').onclick = () => pantallaLogin();
+}
+
 async function pantallaLogin() {
     let primerUso = false;
-    try { primerUso = !(await getDoc(doc(db, 'config', 'bootstrap'))).exists(); } catch (e) { console.warn(e); }
+    try { primerUso = !(await getDoc(doc(db, 'config', 'bootstrap'))).exists(); }
+    catch (e) { console.warn(e); if (e?.code === 'permission-denied') return pantallaSinReglas(); }
     if (primerUso) return pantallaPrimerUso();
     app.innerHTML = marca(`<h2>Iniciar sesión</h2><p class="sub">Entra con tu correo y contraseña.</p>
         <div id="lerr"></div>
@@ -57,7 +65,7 @@ async function pantallaLogin() {
         const b = $('#lb'); b.disabled = true; b.innerHTML = '<i class="fas fa-circle-notch spin"></i> Entrando…';
         try { await signInWithEmailAndPassword(auth, $('#le').value.trim(), $('#lp').value); }
         catch (err) {
-            const msg = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(err.code) ? 'Correo o contraseña incorrectos.' : err.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : err.message;
+            const msg = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(err.code) ? 'Correo o contraseña incorrectos.' : mensajeAuth(err);
             $('#lerr').innerHTML = `<div class="alert error"><i class="fas fa-circle-exclamation"></i><div>${esc(msg)}</div></div>`;
             b.disabled = false; b.textContent = 'Entrar';
         }
@@ -88,13 +96,16 @@ function pantallaPrimerUso() {
             batch.set(doc(db, 'usuarios', cred.user.uid), { nombre, email, rol: 'admin', activo: true, areas: [], empresas: [], creado: new Date().toISOString() });
             batch.set(doc(db, 'config', 'bootstrap'), { uid: cred.user.uid, fecha: new Date().toISOString() });
             await batch.commit();
-            await A.sembrarInicio();
+            try { await A.sembrarInicio(); } catch (e2) { console.warn('Se completará al cargar la sesión', e2); }
             creandoAdmin = false;
             await cargarSesion(cred.user);
             toast('¡Listo! Ya eres administrador. Empieza vinculando los archivos de Excel.', 'ok', 7000);
         } catch (err) {
-            creandoAdmin = false; console.error(err);
-            $('#perr').innerHTML = `<div class="alert error"><i class="fas fa-circle-exclamation"></i><div>${esc(err.code === 'auth/email-already-in-use' ? 'Ese correo ya tiene cuenta.' : err.code === 'permission-denied' ? 'La configuración inicial ya se hizo. Inicia sesión.' : err.message)}</div></div>`;
+            console.error(err);
+            // Si la cuenta se creó pero no quedó registrada como administrador, se cierra esa sesión
+            if (auth.currentUser) { await signOut(auth).catch(() => {}); await new Promise(r => setTimeout(r, 400)); }
+            creandoAdmin = false;
+            $('#perr').innerHTML = `<div class="alert error"><i class="fas fa-circle-exclamation"></i><div>${esc(mensajeAuth(err))}</div></div>`;
             b.disabled = false; b.textContent = 'Crear administrador';
         }
     };
@@ -122,7 +133,11 @@ async function cargarSesion(user) {
             if (!r.exists()) return pantallaSinAcceso('Tu rol ya no existe. Pídele al administrador que te asigne otro.');
             S.rol = r.data();
         }
-        const [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
+        let [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
+        if (S.perfil.rol === 'admin' && (!c.exists() || !m.exists())) {
+            await A.sembrarInicio();
+            [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
+        }
         S.config = c.exists() ? c.data() : {};
         S.manifest = m.exists() ? m.data() : { parts: {}, fuentes: {} };
         S.filtros = filtrosIniciales();
