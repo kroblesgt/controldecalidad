@@ -462,10 +462,11 @@ export function kpi({ lbl, icon = '', valor, fmt = fInt, est = null, anterior = 
         const txt = puntos !== null ? `${Math.abs(puntos).toLocaleString('es-GT', { maximumFractionDigits: 1, minimumFractionDigits: fmt === fPct ? 1 : 0 })} pts` : `${Math.abs(rel * 100).toFixed(1)}%`;
         delta = `<span class="delta ${igual ? 'flat' : bueno ? 'up' : 'down'}" title="Periodo anterior: ${esc(fmt(anterior))}"><i class="fas ${igual ? 'fa-minus' : dif > 0 ? 'fa-arrow-up' : 'fa-arrow-down'}"></i>${txt}</span>`;
     }
+    const estTxt = { ok: 'En meta', warn: 'Cerca de la meta', bad: 'Fuera de meta' }[est] || '';
     return `<div class="card kpi ${est || ''}">
-        <div class="lbl">${icon ? `<i class="fas ${icon}"></i>` : ''}${esc(lbl)}</div>
+        <div class="lbl">${icon ? `<i class="fas ${icon}"></i>` : ''}<span>${esc(lbl)}</span></div>
         <div class="val">${esc(fmt(valor))}</div>
-        <div class="foot">${delta}${metaTxt ? `<span>${esc(metaTxt)}</span>` : ''}${nota ? `<span>${esc(nota)}</span>` : ''}</div>
+        <div class="foot">${delta}${metaTxt ? `<span>${esc(metaTxt)}${estTxt ? ` · <b class="est">${estTxt}</b>` : ''}</span>` : ''}${nota ? `<span>${esc(nota)}</span>` : ''}</div>
     </div>`;
 }
 export const metaTexto = (k, area, fmt) => { const m = meta(k, area); return ok(m) ? `Meta ${METAS.find(x => x.k === k)?.dir > 0 ? '≥' : '≤'} ${fmt(m)}` : ''; };
@@ -578,24 +579,24 @@ export async function exportarExcel(nombre, hojas) {
 // ---------------------------------------------------------------------
 // Gráficas (Chart.js)
 // ---------------------------------------------------------------------
-export const COLOR = { azul: '#2563eb', azulSuave: 'rgba(37,99,235,.15)', verde: '#16a34a', rojo: '#dc2626', naranja: '#ea580c', morado: '#7c3aed', teal: '#0d9488', gris: '#94a3b8', ambar: '#d97706', azulOsc: '#1e3a8a' };
-export const SERIE = ['#2563eb', '#0d9488', '#ea580c', '#7c3aed', '#16a34a', '#db2777', '#0891b2', '#ca8a04', '#475569'];
+export const COLOR = { azul: '#2b59c3', azulSuave: 'rgba(43,89,195,.14)', verde: '#12805c', rojo: '#c2412d', naranja: '#d9822b', morado: '#6e4bbd', teal: '#0e8a8a', gris: '#94a3b8', ambar: '#c98a14', azulOsc: '#1a2b4c' };
+export const SERIE = ['#2b59c3', '#0e8a8a', '#d9822b', '#6e4bbd', '#12805c', '#c2417a', '#3a8fc9', '#b08a14', '#5b6b82'];
 const graficas = new Set();
 if (window.Chart) {
-    Chart.defaults.font.family = '"Segoe UI", system-ui, sans-serif';
+    Chart.defaults.font.family = '"Barlow", "Segoe UI", system-ui, sans-serif';
     Chart.defaults.font.size = 13;
     Chart.defaults.plugins.legend.labels.font = { size: 13, weight: '600' };
     Chart.defaults.plugins.legend.labels.padding = 16;
     Chart.defaults.plugins.tooltip.titleFont = { size: 13 };
     Chart.defaults.plugins.tooltip.bodyFont = { size: 13 };
-    Chart.defaults.color = '#4a5a70';
+    Chart.defaults.color = '#4b5a72';
     Chart.defaults.plugins.legend.labels.boxWidth = 12;
     Chart.defaults.plugins.legend.labels.boxHeight = 12;
-    Chart.defaults.plugins.tooltip.backgroundColor = '#0b1f3a';
+    Chart.defaults.plugins.tooltip.backgroundColor = '#1a2b4c';
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.maintainAspectRatio = false;
     Chart.defaults.layout = { padding: { top: 18 } };
-    Chart.defaults.scale.grid.color = '#eef1f6';
+    Chart.defaults.scale.grid.color = '#e9edf3';
     // Valores sobre las gráficas: números en barras y en líneas con puntos
     Chart.register({
         id: 'valores',
@@ -611,11 +612,11 @@ if (window.Chart) {
                 if (tipo === 'line' && (n > 31 || ds.pointRadius === 0)) return;
                 if (tipo === 'bar' && n > 40) return;
                 const eje = chart.scales[horiz ? m.xAxisID : m.yAxisID];
-                const pct = eje?.options?.min === 0 && eje?.options?.max > 0 && eje?.options?.max <= 1.1;
+                const pct = eje?.options?.max > 0 && eje?.options?.max <= 1.1 && !(eje?.options?.min < 0);
                 const fmt = ds.fmtEtiqueta || ((v) => pct ? Math.round(v * 100) + '%' : (Number.isInteger(v) || Math.abs(v) >= 100) ? Math.round(v).toLocaleString('es-GT') : (Math.round(v * 10) / 10).toLocaleString('es-GT'));
                 ctx.save();
                 const tam = n <= 10 ? 13.5 : n <= 20 ? 12 : 10.5;
-                ctx.font = `700 ${tam}px "Segoe UI", system-ui, sans-serif`;
+                ctx.font = `700 ${tam + 1}px "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif`;
                 ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
                 m.data.forEach((el, j) => {
                     const v = ds.data[j];

@@ -42,6 +42,13 @@ const npsDeArea = (ctx) => todasEmpresas() && ctx.emp === '*';
 const fPctE = (v) => `${(Math.round(v * 1000) / 10).toLocaleString('es-GT', { minimumFractionDigits: 1 })}%`;
 function graficaServicio(canvas, ks, gran, m, m20, ar) {
     const metaS = meta(verNS('15') ? 'servicio' : 'servicio20', ar);
+    // En pantallas angostas la gráfica se desliza de lado para que cada barra conserve su número
+    const nBarras = 2 + (verNS('15') ? 1 : 0) + (verNS('20') ? 1 : 0), box = canvas?.parentElement, ancho = ks.length * (nBarras * 34 + 28);
+    if (box && box.clientWidth < ancho) {
+        const w = document.createElement('div'); w.className = 'chart-scroll';
+        box.parentNode.insertBefore(w, box); w.appendChild(box); box.style.width = ancho + 'px';
+        w.insertAdjacentHTML('beforebegin', '<p class="legend-note" style="margin:0 0 6px">Desliza la gráfica hacia los lados para ver todos los días.</p>');
+    }
     return grafica(canvas, {
         type: 'bar',
         data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
