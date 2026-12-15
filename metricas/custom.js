@@ -226,6 +226,7 @@ export async function custom(el, ctx) {
         html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
         res.innerHTML = html;
         // Gráfica
+        let fuera = 0;
         if (CFG.grafica !== 'none') {
             const horiz = CFG.grafica === 'barh', tipo = horiz ? 'bar' : CFG.grafica;
             let datasets, ejes = {};
@@ -235,22 +236,26 @@ export async function custom(el, ctx) {
                 const f0 = meds[0][2]; datasets = series.map((cv, i) => ({ label: dC.txt(cv), data: grupos.map(g => g.c[cv]), backgroundColor: SERIE[i % SERIE.length], borderColor: SERIE[i % SERIE.length], tension: .3, pointRadius: 2, fmtEtiqueta: f0 === fPct ? (v => Math.round(v * 100) + '%') : f0 === fMS ? fMS : f0 === fHM ? fHM : undefined }));
                 ejes[horiz ? 'x' : 'y'] = esPct(meds[0][2]) ? ejePct({ max: undefined }) : { beginAtZero: true };
             } else {
-                const dos = meds.slice(0, 3);
+                // Solo se grafican valores del mismo tipo que el primero (todos %, todos cantidades o todos tiempos); el resto queda en la tabla
+                const fam = (fm) => fm === fPct ? 'pct' : (fm === fMS || fm === fHM) ? 'tiempo' : (fm === fNota || fm === fNps) ? 'puntos' : 'n';
+                const dos = meds.filter(x => fam(x[2]) === fam(meds[0][2])).slice(0, 4);
+                fuera = meds.length - dos.length;
                 const pctPrin = esPct(dos[0][2]);
                 datasets = dos.map(([k, t, fmt], i) => {
-                    const otroEje = i > 0 && esPct(fmt) !== pctPrin;
-                    return { label: t, data: grupos.map(g => ok(g[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g[k]) : g[k]) : null), backgroundColor: SERIE[i], borderColor: SERIE[i], tension: .3, pointRadius: 2,
-                        [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: fmt === fPct ? (v => Math.round(v * 100) + '%') : fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
+                    const otroEje = false;
+                    return { label: t, data: grupos.map(g => ok(g[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g[k]) : g[k]) : null), backgroundColor: SERIE[i], borderColor: SERIE[i], borderRadius: 4, tension: .3, pointRadius: 3,
+                        [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: (fmt === fInt && CFG.porcentajes && total[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / total[k] * 100)}%)`) : fmt === fPct ? (v => Math.round(v * 100) + '%') : fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
                 });
                 if (comp) {
                     const [k, t, fmt] = dos[0];
-                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], tension: .3, pointRadius: 2,
-                        [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: datasets[0].fmtEtiqueta, order: 5 });
+                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
+                        [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: (fmt === fInt && CFG.porcentajes && totalA[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / totalA[k] * 100)}%)`) : datasets[0].fmtEtiqueta, order: 5 });
                 }
                 ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
                 if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? {} : ejePct({ max: undefined })) };
             }
             const fmtTip = (c) => { const fmt = dC ? meds[0][2] : (meds[c.datasetIndex] || meds[0])[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
+            if (fuera) document.getElementById('cG').closest('.card-b').insertAdjacentHTML('beforeend', `<p class="muted" style="font-size:12.5px;margin:8px 0 0">La gráfica muestra los valores del mismo tipo que «${esc(meds[0][1])}»; los otros ${fuera} están en la tabla.</p>`);
             grafica(document.getElementById('cG'), {
                 type: tipo, data: { labels: grupos.map(g => String(g.etiqueta)), datasets },
                 options: { indexAxis: horiz ? 'y' : 'x', spanGaps: true, interaction: { mode: 'index', intersect: false },

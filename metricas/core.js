@@ -583,13 +583,18 @@ export const SERIE = ['#2563eb', '#0d9488', '#ea580c', '#7c3aed', '#16a34a', '#d
 const graficas = new Set();
 if (window.Chart) {
     Chart.defaults.font.family = '"Segoe UI", system-ui, sans-serif';
-    Chart.defaults.font.size = 12;
+    Chart.defaults.font.size = 13;
+    Chart.defaults.plugins.legend.labels.font = { size: 13, weight: '600' };
+    Chart.defaults.plugins.legend.labels.padding = 16;
+    Chart.defaults.plugins.tooltip.titleFont = { size: 13 };
+    Chart.defaults.plugins.tooltip.bodyFont = { size: 13 };
     Chart.defaults.color = '#4a5a70';
     Chart.defaults.plugins.legend.labels.boxWidth = 12;
     Chart.defaults.plugins.legend.labels.boxHeight = 12;
     Chart.defaults.plugins.tooltip.backgroundColor = '#0b1f3a';
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.maintainAspectRatio = false;
+    Chart.defaults.layout = { padding: { top: 18 } };
     Chart.defaults.scale.grid.color = '#eef1f6';
     // Valores sobre las gráficas: números en barras y en líneas con puntos
     Chart.register({
@@ -606,10 +611,11 @@ if (window.Chart) {
                 if (tipo === 'line' && (n > 31 || ds.pointRadius === 0)) return;
                 if (tipo === 'bar' && n > 40) return;
                 const eje = chart.scales[horiz ? m.xAxisID : m.yAxisID];
-                const pct = eje?.options?.max === 1;
+                const pct = eje?.options?.min === 0 && eje?.options?.max > 0 && eje?.options?.max <= 1.1;
                 const fmt = ds.fmtEtiqueta || ((v) => pct ? Math.round(v * 100) + '%' : (Number.isInteger(v) || Math.abs(v) >= 100) ? Math.round(v).toLocaleString('es-GT') : (Math.round(v * 10) / 10).toLocaleString('es-GT'));
                 ctx.save();
-                ctx.font = `600 ${n > 20 ? 9.5 : 10.5}px "Segoe UI", system-ui, sans-serif`;
+                const tam = n <= 10 ? 13.5 : n <= 20 ? 12 : 10.5;
+                ctx.font = `700 ${tam}px "Segoe UI", system-ui, sans-serif`;
                 ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
                 m.data.forEach((el, j) => {
                     const v = ds.data[j];
@@ -621,7 +627,7 @@ if (window.Chart) {
                             if (Math.abs(el.base - el.y) < 14) return;
                             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                             ctx.fillStyle = '#fff'; ctx.fillText(txt, x, (el.y + el.base) / 2); return;
-                        } else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 3; }
+                        } else { if (el.width && ctx.measureText(txt).width > el.width + 8) return; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 4; }
                     } else if (abajo) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; y += 6; }
                     else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
                     ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';
