@@ -57,6 +57,13 @@ service cloud.firestore {
       allow read: if activo();
       allow write: if sincroniza();
     }
+    match /config/dic {
+      allow read: if activo();
+      allow write: if sincroniza();
+    }
+    match /config/horarios {
+      allow read, write: if sincroniza();
+    }
 
     // Catálogo de asesores (nombres, área y empresa): solo quien sincroniza.
     match /asesores/{id} {
@@ -72,6 +79,15 @@ service cloud.firestore {
       allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
       allow write: if sincroniza();
     }
+    // Cruces por área: motivos (suman a todas las empresas) y detalle de cada llamada (incluye teléfonos de clientes)
+    match /tipa/{id} {
+      allow read: if (puede('tipif') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
+    match /det/{id} {
+      allow read: if puede('detalle') && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
     match /npsa/{id} {
       allow read: if (puede('nps') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
       allow write: if sincroniza();
@@ -84,6 +100,14 @@ service cloud.firestore {
     }
     match /notas/{id} {
       allow read: if (puede('notas') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow write: if sincroniza();
+    }
+    match /llam/{id} {
+      allow read: if (puede('tipif') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow write: if sincroniza();
+    }
+    match /adh/{id} {
+      allow read: if (puede('adherencia') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
       allow write: if sincroniza();
     }
     match /nps/{id} {

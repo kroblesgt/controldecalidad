@@ -7,8 +7,9 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct
+    grafica, COLOR, SERIE, ejePct, db
 } from './core.js';
+import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 // ---------------------------------------------------------------------
 // Piezas comunes
@@ -405,30 +406,39 @@ const IND = [
     { k: 'pOcio', lbl: '% Ocio', fmt: fPct, de: 'prod', meta: 'pOcio', menor: true },
     { k: 'nota', lbl: 'Nota de calidad', fmt: fNota, de: 'notas', meta: 'nota' },
     { k: 'nps', lbl: 'NPS', fmt: fNps, de: 'nps', meta: 'nps' },
-    { k: 'frc', lbl: 'FRC', fmt: fPct, de: 'nps', meta: 'frc' }
+    { k: 'frc', lbl: 'FRC', fmt: fPct, de: 'nps', meta: 'frc' },
+    { k: 'frcReal', lbl: 'FRC real', fmt: fPct, de: 'llam', meta: 'frcReal' },
+    { k: 'pTip', lbl: '% Tipificadas', fmt: fPct, de: 'llam', meta: 'tipificacion' },
+    { k: 'puntualidad', lbl: 'Puntualidad', fmt: fPct, de: 'adh', meta: 'puntualidad' }
 ];
-const combinar = (prod, notas, npsR) => {
+const combinar = (prod, notas, npsR, llam = [], adh = []) => {
     const m = new Map();
     const base = (r) => m.get(r.a) || m.set(r.a, { a: r.a, nombre: r.nombre, area: r.area, emp: r.emp }).get(r.a);
     for (const [a, v] of agrupar(prod, r => r.a)) Object.assign(base(v[0]), Agg.prod(v), { a });
     for (const [a, v] of agrupar(notas, r => r.a)) { const x = Agg.notas(v); Object.assign(base(v[0]), { nota: x.nota, nEval: x.n }); }
     for (const [a, v] of agrupar(npsR, r => r.a)) { const x = Agg.nps(v); Object.assign(base(v[0]), { nps: x.nps, frc: x.frc, resp: x.resp, si: x.si, no: x.no }); }
+    for (const [a, v] of agrupar(llam, r => r.a)) { const x = Agg.llam(v); Object.assign(base(v[0]), { frcReal: x.frcReal, ev: x.ev, pTip: x.pTip, at: x.at, recl: x.recl }); }
+    const tol = meta('tolerancia') ?? 5;
+    for (const [a, v] of agrupar(adh, r => r.a)) { const x = Agg.adh(v, tol); if (x.trabajados) Object.assign(base(v[0]), { puntualidad: x.puntualidad, tardes: x.tardes }); }
     return [...m.values()];
 };
 const evaluar = (f) => {
     const est = {
         lph: estado('lph', f.lph, f.area), tmo: estado('tmo', f.tmo, f.area), pOcio: estado('pOcio', f.pOcio, f.area),
-        nota: estado('nota', f.nota, f.area), nps: npsEval(f, f.area), frc: frcEval(f, f.area)
+        nota: estado('nota', f.nota, f.area), nps: npsEval(f, f.area), frc: frcEval(f, f.area),
+        frcReal: f.ev >= 30 ? estado('frcReal', f.frcReal, f.area) : null, pTip: f.at >= 30 ? estado('tipificacion', f.pTip, f.area) : null,
+        puntualidad: estado('puntualidad', f.puntualidad, f.area)
     };
     const ev = Object.values(est).filter(Boolean);
     return { est, cumpl: ev.length ? ev.filter(e => e === 'ok').length / ev.length : null, nEv: ev.length };
 };
 export async function desempeno(el, ctx) {
     const o = opts(ctx);
-    const [prod, notas, npsR] = await Promise.all([Datos.filas('prod', ctx.desde, ctx.hasta, o), Datos.filas('notas', ctx.desde, ctx.hasta, o), Datos.filas('nps', ctx.desde, ctx.hasta, o)]);
+    const [prod, notas, npsR, llam, adh] = await Promise.all([Datos.filas('prod', ctx.desde, ctx.hasta, o), Datos.filas('notas', ctx.desde, ctx.hasta, o), Datos.filas('nps', ctx.desde, ctx.hasta, o),
+        Datos.filas('llam', ctx.desde, ctx.hasta, o), Datos.filas('adh', ctx.desde, ctx.hasta, o)]);
     if (!ctx.vigente()) return;
     if (!prod.length && !notas.length && !npsR.length) { el.innerHTML = hayParticiones('prod') || hayParticiones('notas') ? sinPeriodo() : sinDatos('desempeño'); return; }
-    const filas = combinar(prod, notas, npsR).map(f => ({ ...f, ...evaluar(f) }));
+    const filas = combinar(prod, notas, npsR, llam, adh).map(f => ({ ...f, ...evaluar(f) }));
     const conEv = filas.filter(f => ok(f.cumpl));
     const prom = conEv.length ? conEv.reduce((s, f) => s + f.cumpl, 0) / conEv.length : null;
     el.innerHTML = `
@@ -451,6 +461,9 @@ export async function desempeno(el, ctx) {
         { k: 'nps', lbl: 'NPS', cls: 'r', fmt: fNps, est: ests('nps') },
         { k: 'resp', lbl: 'Respuestas', cls: 'r', fmt: fInt },
         { k: 'frc', lbl: 'FRC', cls: 'r', fmt: fPct, est: ests('frc') },
+        { k: 'frcReal', lbl: 'FRC real', cls: 'r', fmt: fPct, est: ests('frcReal'), titulo: 'Sin recontacto del mismo número en 7 días' },
+        { k: 'pTip', lbl: '% Tipif.', cls: 'r', fmt: fPct, est: ests('pTip'), titulo: 'Llamadas tipificadas por el asesor' },
+        { k: 'puntualidad', lbl: 'Puntualidad', cls: 'r', fmt: fPct, est: ests('puntualidad') },
         { k: 'cumpl', lbl: 'Cumplimiento', cls: 'r', html: f => ok(f.cumpl) ? `${chipEst(f.cumpl >= .8 ? 'ok' : f.cumpl >= .6 ? 'warn' : 'bad', fPct(f.cumpl, 0))} <small class="muted">${Math.round(f.cumpl * f.nEv)}/${f.nEv}</small>` : '—', exp: f => ok(f.cumpl) ? { t: 'n', v: Math.round(f.cumpl * 1000) / 1000, z: '0%' } : null }
     ], { filas, orden: { k: 'cumpl', dir: -1 }, buscar: ['nombre'], exportar: 'Desempeño por asesor', hoja: 'Desempeño', alClic: f => ficha(f.a, f.nombre, ctx) });
 }
@@ -542,4 +555,319 @@ export async function ficha(a, nombre, ctx) {
             filas: IND.map(i => ({ ind: i.lbl, val: i.fmt(yo[i.k]), area: i.fmt(promArea[i.k]), meta: i.meta && ok(meta(i.meta, area)) ? (i.k === 'nota' ? String(meta('nota', area)) : i.fmt(meta(i.meta, area))) : '', est: { ok: 'En meta', warn: 'Cerca de la meta', bad: 'Fuera de meta' }[ev.est[i.k]] || '' })) },
         { nombre: gran === 'mes' ? 'Por mes' : 'Por semana', cols: colsSem, filas: filasSem }
     ]);
+}
+
+// =====================================================================
+// CRUCES: diccionario de motivos
+// =====================================================================
+let DIC = null;
+const cargarMotivos = async () => {
+    if (DIC) return DIC;
+    try { const sn = await getDoc(doc(db, 'config', 'dic')); DIC = sn.exists() ? (sn.data().motivos || []) : []; } catch { DIC = []; }
+    return DIC;
+};
+const motivoDe = (i) => i >= 0 ? (DIC?.[i] || `Motivo ${i}`) : 'Sin tipificar';
+const esSistema = (i) => i >= 0 && /^RESOLUCIONES DE SISTEMA/i.test(DIC?.[i] || '');
+const categoriaDe = (i) => i >= 0 ? motivoDe(i).split(' › ')[0] : 'Sin tipificar';
+const hm = (min) => ok(min) && min >= 0 ? `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}` : '—';
+const hms = (s) => ok(s) ? `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}` : '—';
+const fCorta = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+const notaCruces = (txt) => `<p class="muted" style="font-size:12.5px;margin:4px 0 14px">${txt}</p>`;
+
+// =====================================================================
+// TIPIFICACIONES Y RECLAMOS
+// =====================================================================
+export async function tipificaciones(el, ctx) {
+    if (!hayParticiones('llam') && !hayParticiones('tipa')) { el.innerHTML = sinDatos('tipificaciones (sincroniza Llamadas por agente y Tipificaciones)'); return; }
+    const porArea = todasEmpresas() && ctx.emp === '*';
+    const [a0, a1] = periodoAnterior(ctx.desde, ctx.hasta), o = opts(ctx);
+    const [, tipa, tipaA, llam] = await Promise.all([cargarMotivos(),
+        porArea ? Datos.filas('tipa', ctx.desde, ctx.hasta, o) : [], porArea ? Datos.filas('tipa', a0, a1, o) : [], Datos.filas('llam', ctx.desde, ctx.hasta, o)]);
+    if (!ctx.vigente()) return;
+    if (!tipa.length && !llam.length) { el.innerHTML = sinPeriodo(); return; }
+    const LL = Agg.llam(llam), ar = ctx.area;
+    const T = Agg.tipa(tipa), TA = Agg.tipa(tipaA);
+    const nSis = tipa.filter(r => esSistema(r.mot)).reduce((s, r) => s + r.n, 0), nSin = tipa.filter(r => r.mot < 0).reduce((s, r) => s + r.n, 0);
+    const pTip = porArea ? (T.n ? (T.n - nSis - nSin) / T.n : null) : LL.pTip;
+    const pTipA = porArea && TA.n ? (TA.n - tipaA.filter(r => r.mot < 0 || esSistema(r.mot)).reduce((s, r) => s + r.n, 0)) / TA.n : null;
+    const porMot = [...agrupar(tipa, r => r.mot)].map(([mot, v]) => ({ mot, motivo: motivoDe(mot), categoria: categoriaDe(mot), ...Agg.tipa(v) }));
+    const reales = porMot.filter(m => m.mot >= 0 && !esSistema(m.mot)).sort((a, b) => b.n - a.n);
+    const ases = porAsesor(llam, Agg.llam);
+    el.innerHTML = `
+        <div class="grid k4">
+            ${kpi({ lbl: 'Llamadas atendidas', icon: 'fa-phone', valor: porArea ? T.n : LL.at, anterior: porArea ? TA.n || null : null })}
+            ${kpi({ lbl: '% Tipificadas por el asesor', icon: 'fa-tags', valor: pTip, anterior: pTipA, fmt: fPct, est: estado('tipificacion', pTip, ar), metaTxt: metaTexto('tipificacion', ar, fPct), nota: porArea ? `${fInt(nSis)} cierres automáticos · ${fInt(nSin)} sin tipificar` : 'Sin contar cierres automáticos del sistema' })}
+            ${kpi({ lbl: 'Reclamos', icon: 'fa-triangle-exclamation', valor: porArea ? T.recl : LL.recl, anterior: porArea ? TA.recl || null : null, mejor: -1, nota: `${fPct(porArea ? T.pRecl : LL.pRecl)} de las atendidas` })}
+            ${kpi({ lbl: 'Motivo principal', icon: 'fa-ranking-star', valor: reales[0] ? reales[0].n : null, nota: reales[0] ? reales[0].motivo.split(' › ').slice(-1)[0] : '—' })}
+        </div>
+        ${porArea ? `<div class="grid c2">
+            ${card('Motivos más frecuentes', 'Llamadas atendidas por motivo (sin cierres automáticos)', `<div class="chart-box lg" style="height:420px"><canvas id="gMot"></canvas></div>`)}
+            ${card('Tendencia', `Reclamos y % tipificadas por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTip', 'lg'))}
+        </div>
+        ${card('Por motivo', 'Cada motivo cruzado con recontactos, encuesta y nota de Sento de esas mismas llamadas', '<div id="tMot"></div>')}` :
+        notaCruces('Los motivos por cola suman llamadas de todas las empresas; con tu acceso se muestran solo los datos por asesor.')}
+        ${card('Por asesor', 'Haz clic en un asesor para ver su ficha', '<div id="tAse"></div>')}`;
+    if (porArea) {
+        const top = reales.slice(0, 15);
+        grafica(document.getElementById('gMot'), {
+            type: 'bar', data: { labels: top.map(m => m.motivo.split(' › ').slice(1).join(' › ') || m.motivo), datasets: [{ label: 'Llamadas', data: top.map(m => m.n), backgroundColor: top.map(m => /^reclamo/i.test(m.categoria) ? COLOR.rojo : COLOR.azul) }] },
+            options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => top[it[0].dataIndex].motivo } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 10.5 }, callback: function (v) { const t = this.getLabelForValue(v); return t.length > 40 ? t.slice(0, 38) + '…' : t; } } } } }
+        });
+        const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), g = agrupar(tipa, r => clavePeriodo(r.fecha, ctx.gran));
+        const serie = ks.map(k => { const v = g.get(k) || []; const n = v.reduce((s, r) => s + r.n, 0), bad = v.filter(r => r.mot < 0 || esSistema(r.mot)).reduce((s, r) => s + r.n, 0); return { recl: v.reduce((s, r) => s + r.recl, 0), p: n ? (n - bad) / n : null }; });
+        grafica(document.getElementById('gTip'), {
+            type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
+                { type: 'bar', label: 'Reclamos', data: serie.map(x => x.recl), backgroundColor: COLOR.rojo, yAxisID: 'y2', order: 2 },
+                { type: 'line', label: '% Tipificadas', data: serie.map(x => x.p), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y', order: 1 }
+            ] },
+            options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct(), y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } },
+                plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y' ? `% Tipificadas: ${fPct(c.parsed.y)}` : `Reclamos: ${fInt(c.parsed.y)}` } } } }
+        });
+        tabla(document.getElementById('tMot'), [
+            { k: 'categoria', lbl: 'Categoría' },
+            { k: 'motivo', lbl: 'Motivo', html: f => `<span style="white-space:normal">${esc(f.motivo.split(' › ').slice(1).join(' › ') || f.motivo)}</span>`, exp: f => f.motivo },
+            { k: 'n', lbl: 'Llamadas', cls: 'r', fmt: fInt },
+            { k: 'part', lbl: '% del total', cls: 'r', fmt: fPct },
+            { k: 'frcReal', lbl: 'FRC real', cls: 'r', fmt: fPct, est: f => f.ev >= 20 ? estado('frcReal', f.frcReal, ar) : null, titulo: 'Sin recontacto del mismo número en 7 días' },
+            { k: 'nps', lbl: 'NPS', cls: 'r', fmt: fNps, est: f => f.resp >= 10 ? estado('nps', f.nps, ar) : null },
+            { k: 'resp', lbl: 'Encuestas', cls: 'r', fmt: fInt },
+            { k: 'frc', lbl: 'FRC encuesta', cls: 'r', fmt: fPct },
+            { k: 'nota', lbl: 'Nota Sento', cls: 'r', fmt: fNota, est: f => f.notaN >= 5 ? estado('nota', f.nota, ar) : null },
+            { k: 'recl', lbl: 'Reclamos', cls: 'r', fmt: fInt }
+        ], { filas: porMot.map(m => ({ ...m, part: T.n ? m.n / T.n : null })), orden: { k: 'n', dir: -1 }, buscar: ['motivo'], exportar: 'Tipificaciones por motivo', hoja: 'Motivos', total: { categoria: 'Total', motivo: '', ...T, part: 1 } });
+    }
+    tabla(document.getElementById('tAse'), [
+        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+        { k: 'at', lbl: 'Atendidas', cls: 'r', fmt: fInt },
+        { k: 'tip', lbl: 'Tipificadas', cls: 'r', fmt: fInt },
+        { k: 'pTip', lbl: '% Tipificadas', cls: 'r', fmt: fPct, est: f => estado('tipificacion', f.pTip, f.area) },
+        { k: 'recl', lbl: 'Reclamos', cls: 'r', fmt: fInt },
+        { k: 'pRecl', lbl: '% Reclamos', cls: 'r', fmt: fPct },
+        { k: 'perd', lbl: 'Sonaron sin contestar', cls: 'r', fmt: fInt },
+        { k: 'durProm', lbl: 'Duración prom.', cls: 'r', fmt: fMS }
+    ], { filas: ases, orden: { k: 'at', dir: -1 }, buscar: ['nombre'], exportar: 'Tipificación por asesor', hoja: 'Asesores', total: { nombre: 'Total', ...LL }, alClic: f => ficha(f.a, f.nombre, ctx) });
+}
+
+// =====================================================================
+// RECONTACTOS (FRC REAL)
+// =====================================================================
+export async function recontactos(el, ctx) {
+    if (!hayParticiones('llam')) { el.innerHTML = sinDatos('recontactos (sincroniza Llamadas por agente)'); return; }
+    const porArea = todasEmpresas() && ctx.emp === '*', o = opts(ctx);
+    const [a0, a1] = periodoAnterior(ctx.desde, ctx.hasta);
+    const [, llam, llamA, tipa, enc] = await Promise.all([cargarMotivos(), Datos.filas('llam', ctx.desde, ctx.hasta, o), Datos.filas('llam', a0, a1, o),
+        porArea ? Datos.filas('tipa', ctx.desde, ctx.hasta, o) : [], Datos.filas(npsDeArea(ctx) ? 'npsa' : 'nps', ctx.desde, ctx.hasta, o).catch(() => [])]);
+    if (!ctx.vigente()) return;
+    if (!llam.length) { el.innerHTML = sinPeriodo(); return; }
+    const LL = Agg.llam(llam), LA = Agg.llam(llamA), Q = Agg.nps(enc), ar = ctx.area;
+    const pend = LL.at - LL.ev;
+    const npsAse = new Map([...agrupar(enc.filter(r => r.a), r => r.a)].map(([a, v]) => [a, Agg.nps(v)]));
+    const ases = porAsesor(llam, Agg.llam).map(f => ({ ...f, frcEnc: npsAse.get(f.a)?.frc ?? null }));
+    el.innerHTML = `
+        ${notaCruces(`<b>Recontacto:</b> el mismo número vuelve a llamar entre 2 minutos y 7 días después de colgar. No se cuentan números con más de 50 llamadas en la base (conmutadores y tiendas).${pend > 0 ? ` ${fInt(pend)} llamadas de los últimos 7 días todavía no se pueden evaluar completas.` : ''}`)}
+        <div class="grid k4">
+            ${kpi({ lbl: 'FRC real', icon: 'fa-circle-check', valor: LL.frcReal, anterior: LA.frcReal, fmt: fPct, est: estado('frcReal', LL.frcReal, ar), metaTxt: metaTexto('frcReal', ar, fPct), nota: 'Llamadas sin recontacto en 7 días' })}
+            ${kpi({ lbl: 'Recontactos', icon: 'fa-rotate-left', valor: LL.rec, anterior: LA.rec || null, mejor: -1, nota: `de ${fInt(LL.ev)} llamadas evaluadas` })}
+            ${kpi({ lbl: 'FRC de la encuesta', icon: 'fa-face-smile', valor: Q.frc, fmt: fPct, est: estado('frc', Q.frc, ar), nota: `${fInt(Q.si + Q.no)} respuestas a la PRE2` })}
+            ${kpi({ lbl: 'Diferencia', icon: 'fa-scale-unbalanced', valor: ok(Q.frc) && ok(LL.frcReal) ? (Q.frc - LL.frcReal) * 100 : null, fmt: v => `${fDec(v, 1)} pts`, nota: 'Encuesta − FRC real' })}
+        </div>
+        <div class="grid c2">
+            ${card('Tendencia', `FRC real y FRC de la encuesta por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gRec', 'lg'))}
+            ${porArea ? card('Motivos con más recontactos', 'Motivos con al menos 30 llamadas evaluadas', `<div class="chart-box lg" style="height:360px"><canvas id="gRM"></canvas></div>`) : ''}
+        </div>
+        ${porArea ? card('Por motivo', 'Qué temas hacen que el cliente vuelva a llamar', '<div id="tRM"></div>') : ''}
+        ${card('Por asesor', 'Recontactos de las llamadas que atendió cada asesor', '<div id="tRA"></div>')}`;
+    const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(llam, ctx.gran, Agg.llam), me = porPeriodo(enc, ctx.gran, Agg.nps);
+    grafica(document.getElementById('gRec'), {
+        type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
+            { label: 'FRC real', data: ks.map(k => m.get(k)?.frcReal ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3 },
+            { label: 'FRC encuesta', data: ks.map(k => me.get(k)?.frc ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, tension: .3 }
+        ] },
+        options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct({ min: .4 }) },
+            plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: tipLabel(v => fPct(v)) } } } }
+    });
+    if (porArea) {
+        const porMot = [...agrupar(tipa, r => r.mot)].map(([mot, v]) => ({ mot, motivo: motivoDe(mot), categoria: categoriaDe(mot), ...Agg.tipa(v) }));
+        const top = porMot.filter(x => x.ev >= 30).sort((a, b) => b.pRec - a.pRec).slice(0, 12);
+        grafica(document.getElementById('gRM'), {
+            type: 'bar', data: { labels: top.map(x => x.motivo.split(' › ').slice(-1)[0]), datasets: [{ label: '% Recontacto', data: top.map(x => x.pRec), backgroundColor: COLOR.naranja }] },
+            options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => top[it[0].dataIndex].motivo, label: c => `${fPct(c.parsed.x)} de ${fInt(top[c.dataIndex].ev)} llamadas` } } },
+                scales: { x: ejePct({ max: undefined }), y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 10.5 } } } } }
+        });
+        tabla(document.getElementById('tRM'), [
+            { k: 'categoria', lbl: 'Categoría' },
+            { k: 'motivo', lbl: 'Motivo', html: f => `<span style="white-space:normal">${esc(f.motivo.split(' › ').slice(1).join(' › ') || f.motivo)}</span>`, exp: f => f.motivo },
+            { k: 'ev', lbl: 'Evaluadas', cls: 'r', fmt: fInt },
+            { k: 'rec', lbl: 'Recontactos', cls: 'r', fmt: fInt },
+            { k: 'pRec', lbl: '% Recontacto', cls: 'r', fmt: fPct },
+            { k: 'frcReal', lbl: 'FRC real', cls: 'r', fmt: fPct, est: f => f.ev >= 20 ? estado('frcReal', f.frcReal, ar) : null },
+            { k: 'frc', lbl: 'FRC encuesta', cls: 'r', fmt: fPct }
+        ], { filas: porMot, orden: { k: 'rec', dir: -1 }, buscar: ['motivo'], exportar: 'Recontactos por motivo', hoja: 'Motivos' });
+    }
+    tabla(document.getElementById('tRA'), [
+        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+        { k: 'at', lbl: 'Atendidas', cls: 'r', fmt: fInt },
+        { k: 'ev', lbl: 'Evaluadas', cls: 'r', fmt: fInt },
+        { k: 'rec', lbl: 'Recontactos', cls: 'r', fmt: fInt },
+        { k: 'frcReal', lbl: 'FRC real', cls: 'r', fmt: fPct, est: f => f.ev >= 30 ? estado('frcReal', f.frcReal, f.area) : null },
+        { k: 'frcEnc', lbl: 'FRC encuesta', cls: 'r', fmt: fPct }
+    ], { filas: ases, orden: { k: 'frcReal', dir: 1 }, buscar: ['nombre'], exportar: 'Recontactos por asesor', hoja: 'Asesores', total: { nombre: 'Total', ...LL, frcEnc: Q.frc }, alClic: f => ficha(f.a, f.nombre, ctx) });
+}
+
+// =====================================================================
+// ADHERENCIA AL HORARIO
+// =====================================================================
+export async function adherencia(el, ctx) {
+    if (!hayParticiones('adh')) { el.innerHTML = sinDatos('adherencia (sincroniza el Horario de personal y los Logs)'); return; }
+    const [a0, a1] = periodoAnterior(ctx.desde, ctx.hasta), o = opts(ctx);
+    let [rows, prev] = await Promise.all([Datos.filas('adh', ctx.desde, ctx.hasta, o), Datos.filas('adh', a0, a1, o)]);
+    if (!ctx.vigente()) return;
+    if (!rows.length) { el.innerHTML = sinPeriodo(); return; }
+    const tol = meta('tolerancia') ?? 5, ar = ctx.area;
+    // Solo asesores que están en el horario (los demás no tienen contra qué compararse)
+    const conHorario = new Set(rows.filter(r => r.prog).map(r => r.a));
+    rows = rows.filter(r => conHorario.has(r.a)); prev = prev.filter(r => r.prog || conHorario.has(r.a));
+    if (!rows.length) { el.innerHTML = sinPeriodo(); return; }
+    const A = Agg.adh(rows, tol), AA = Agg.adh(prev, tol);
+    const ases = porAsesor(rows, v => Agg.adh(v, tol));
+    const dias = [...new Set(rows.map(r => r.fecha))].sort();
+    el.innerHTML = `
+        ${notaCruces(`Se compara la primera conexión y la última desconexión de los Logs con el horario vigente de cada fecha. Entrada tarde: más de ${tol} minutos después de la hora programada. Los permisos y ausencias justificadas no vienen en las bases.`)}
+        <div class="grid k4">
+            ${kpi({ lbl: '% Días puntuales', icon: 'fa-user-clock', valor: A.puntualidad, anterior: AA.puntualidad, fmt: fPct, est: estado('puntualidad', A.puntualidad, ar), metaTxt: metaTexto('puntualidad', ar, fPct), nota: `${fInt(A.trabajados)} días trabajados` })}
+            ${kpi({ lbl: 'Entradas tarde', icon: 'fa-hourglass-half', valor: A.tardes, anterior: AA.tardes || null, mejor: -1, nota: `${fInt(A.minTarde)} minutos en total` })}
+            ${kpi({ lbl: 'Salidas antes de hora', icon: 'fa-door-open', valor: A.antes, anterior: AA.antes || null, mejor: -1, nota: `${fInt(A.minAntes)} minutos en total` })}
+            ${kpi({ lbl: 'Días programados sin conexión', icon: 'fa-user-xmark', valor: A.aus, anterior: AA.aus || null, mejor: -1, nota: `${fInt(A.dias)} días programados` })}
+        </div>
+        ${card('Por asesor', 'Haz clic en un asesor para ver cada día', '<div id="tAdh"></div>')}
+        ${dias.length <= 31 ? card('Entrada día por día', `Minutos tarde (tolerancia ${tol} min). Gris: programado sin conexión.`, '<div class="tbl-wrap" id="hAdh"></div>') : notaCruces('Elige un rango de hasta 31 días para ver el cuadro día por día.')}`;
+    tabla(document.getElementById('tAdh'), [
+        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+        { k: 'dias', lbl: 'Programados', cls: 'r', fmt: fInt },
+        { k: 'trabajados', lbl: 'Trabajados', cls: 'r', fmt: fInt },
+        { k: 'tardes', lbl: 'Tardes', cls: 'r', fmt: fInt },
+        { k: 'minTarde', lbl: 'Min. tarde', cls: 'r', fmt: fInt },
+        { k: 'antes', lbl: 'Salidas antes', cls: 'r', fmt: fInt },
+        { k: 'minAntes', lbl: 'Min. antes', cls: 'r', fmt: fInt },
+        { k: 'aus', lbl: 'Sin conexión', cls: 'r', fmt: fInt },
+        { k: 'extra', lbl: 'Días extra', cls: 'r', fmt: fInt, titulo: 'Días con conexión que no estaban en el horario' },
+        { k: 'login', lbl: 'Conectado', cls: 'r', fmt: fHM },
+        { k: 'progS', lbl: 'Programado', cls: 'r', fmt: fHM, titulo: 'Horas programadas sin almuerzo' },
+        { k: 'pConect', lbl: '% Conectado', cls: 'r', fmt: fPct },
+        { k: 'puntualidad', lbl: 'Puntualidad', cls: 'r', fmt: fPct, est: f => estado('puntualidad', f.puntualidad, f.area) }
+    ], { filas: ases, orden: { k: 'puntualidad', dir: 1 }, buscar: ['nombre'], exportar: 'Adherencia por asesor', hoja: 'Adherencia', total: { nombre: 'Total', ...A },
+        alClic: f => detalleAdh(f, rows.filter(r => r.a === f.a), tol) });
+    const h = document.getElementById('hAdh');
+    if (h) {
+        const celda = (r) => {
+            if (!r) return '<td class="hm na"></td>';
+            if (!r.prog) return `<td class="hm na" title="Sin horario${r.login ? ' · conectado ' + hms(r.login) : ''}">${r.login ? '•' : ''}</td>`;
+            if (r.aus) return '<td class="hm na" title="Programado sin conexión" style="background:#cbd5e1">A</td>';
+            const t = r.tarde, est = t <= tol ? 'ok' : t <= 15 ? 'warn' : 'bad';
+            return `<td class="hm ${est}" title="Programado ${hm(r.entP)}–${hm(r.salP)} · Real ${hm(r.ent)}–${hm(r.sal)}">${t > tol ? t : ''}</td>`;
+        };
+        const idx = new Map(rows.map(r => [`${r.a}|${r.fecha}`, r]));
+        const lista = [...ases].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        h.innerHTML = `<table class="tbl"><thead><tr><th>Asesor</th>${dias.map(d => `<th class="c">${fCorta(d)}<br><small>${DIAS_L[diaSemana(d)]?.slice(0, 3) || ''}</small></th>`).join('')}</tr></thead>
+            <tbody>${lista.map(a => `<tr><td class="name">${esc(a.nombre)}</td>${dias.map(d => celda(idx.get(`${a.a}|${d}`))).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+}
+function detalleAdh(f, rows, tol) {
+    rows.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    modal({
+        titulo: f.nombre, sub: 'Adherencia día por día', ancho: '980px',
+        cuerpo: `<div class="tbl-wrap" style="max-height:60vh"><table class="tbl"><thead><tr><th>Fecha</th><th>Programado</th><th>Real</th><th class="r">Tarde</th><th class="r">Antes</th><th class="r">Conectado</th><th class="r">Admin.</th><th class="r">Baño</th><th class="r">Almuerzo</th><th class="r">Break</th><th class="r">Coaching</th></tr></thead><tbody>
+            ${rows.map(r => `<tr><td>${esc(fFecha(r.fecha))}</td><td>${r.prog ? `${hm(r.entP)}–${hm(r.salP)}` : '<span class="muted">Sin horario</span>'}</td>
+                <td>${r.aus ? chipEst('bad', 'Sin conexión') : `${hm(r.ent)}–${hm(r.sal)}`}</td>
+                <td class="r">${r.tarde > tol ? chipEst(r.tarde > 15 ? 'bad' : 'warn', r.tarde + ' min') : (r.tarde >= 0 ? '0' : '—')}</td>
+                <td class="r">${r.antes > tol ? chipEst('warn', r.antes + ' min') : (r.antes >= 0 ? '0' : '—')}</td>
+                <td class="r">${hms(r.login)}</td><td class="r">${fMS(r.admin)}</td><td class="r">${fMS(r.bano)}</td><td class="r">${fMS(r.alm)}</td><td class="r">${fMS(r.desc)}</td><td class="r">${fMS(r.coach)}</td></tr>`).join('')}
+        </tbody></table></div>`
+    });
+}
+
+// =====================================================================
+// DETALLE POR LLAMADA
+// =====================================================================
+const SUB_TXT = ['Atendida', 'Sonó sin contestar', 'Abandonada en cola', 'Abandonada', 'Marcando'];
+const COLA_TXT = { 2: 'Oficinas Centrales', 3: 'Transporte', 4: 'E-Commerce', 5: 'Servicio Técnico', 6: 'Teki', 11: 'Viajes MAX' };
+const FILTROS_DET = [
+    ['todas', 'Todas'], ['at', 'Atendidas'], ['noat', 'No atendidas'], ['recl', 'Con reclamo'], ['rec', 'Con recontacto'],
+    ['enc', 'Con encuesta'], ['det', 'Detractores (1-6)'], ['nofrc', 'No resuelto (PRE2)'], ['nota', 'Con nota Sento'], ['notabaja', 'Nota Sento menor a la meta']
+];
+export async function detalle(el, ctx) {
+    if (!hayParticiones('det')) { el.innerHTML = sinDatos('llamadas (sincroniza Llamadas por agente)'); return; }
+    let desde = ctx.desde; const hasta = ctx.hasta;
+    const limite = new Date(hasta + 'T12:00:00Z'); limite.setUTCDate(limite.getUTCDate() - 30);
+    const recorte = desde < limite.toISOString().slice(0, 10);
+    if (recorte) desde = limite.toISOString().slice(0, 10);
+    const [, rows] = await Promise.all([cargarMotivos(), Datos.filas('det', desde, hasta, opts(ctx))]);
+    if (!ctx.vigente()) return;
+    if (!rows.length) { el.innerHTML = sinPeriodo(); return; }
+    const metaNota = meta('nota', ctx.area) ?? 95;
+    for (const r of rows) { r.p1 = r.nps >= 0 ? Math.floor(r.nps / 10) : 0; r.p2 = r.nps >= 0 ? r.nps % 10 : 0; r.fh = `${r.fecha} ${String(Math.floor(r.t / 3600)).padStart(2, '0')}:${String(Math.floor(r.t % 3600 / 60)).padStart(2, '0')}:${String(r.t % 60).padStart(2, '0')}`; r.motivo = motivoDe(r.mot); }
+    const cumple = {
+        todas: () => true, at: r => r.sub === 0, noat: r => r.sub !== 0, recl: r => r.recl, rec: r => r.rec === 1, enc: r => r.p1 || r.p2,
+        det: r => r.p1 && r.p1 < 7, nofrc: r => r.p2 === 2, nota: r => r.nota >= 0, notabaja: r => r.nota >= 0 && r.nota < metaNota
+    };
+    // Una llamada puede tener varios tramos (sonó con un asesor y la tomó otro): se cuentan llamadas únicas
+    const at = rows.filter(r => r.sub === 0), unicas = (fn) => new Set(rows.filter(fn).map(r => r.id)).size;
+    el.innerHTML = `
+        ${recorte ? notaCruces(`El detalle se muestra para un máximo de 31 días: del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}.`) : ''}
+        <div class="grid k4">
+            ${kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: unicas(() => true), nota: `${fInt(unicas(r => r.sub === 0))} atendidas · ${fInt(rows.length)} tramos` })}
+            ${kpi({ lbl: 'Con tipificación', icon: 'fa-tags', valor: at.filter(r => r.mot >= 0 && !esSistema(r.mot)).length, nota: `${fInt(at.filter(r => r.recl).length)} reclamos` })}
+            ${kpi({ lbl: 'Con encuesta', icon: 'fa-face-smile', valor: unicas(r => r.p1 || r.p2), nota: `${fInt(unicas(r => r.p1 && r.p1 < 7))} detractores` })}
+            ${kpi({ lbl: 'Con nota de Sento', icon: 'fa-star-half-stroke', valor: unicas(r => r.nota >= 0), nota: `${fInt(at.filter(r => r.rec === 1).length)} con recontacto` })}
+        </div>
+        <div class="card"><div class="card-b">
+            <div class="toolbar">
+                <div class="search"><i class="fas fa-magnifying-glass"></i><input class="input sm" id="dq" placeholder="Teléfono, ID de llamada o asesor" style="min-width:260px"></div>
+                <select class="select sm" id="df">${FILTROS_DET.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+                <div class="grow"></div><span class="muted" id="dn"></span>
+            </div>
+            <div id="tDet"></div>
+        </div></div>`;
+    const cols = [
+        { k: 'fh', lbl: 'Fecha', html: f => `${fCorta(f.fecha)} <small class="muted">${hms(f.t)}</small>`, exp: f => f.fh },
+        { k: 'id', lbl: 'ID llamada' },
+        { k: 'ani', lbl: 'Teléfono' },
+        { k: 'nombre', lbl: 'Asesor', html: f => esc(f.nombre || '—'), exp: f => f.nombre },
+        { k: 'cola', lbl: 'Cola', html: f => esc(COLA_TXT[f.cola] || `Cola ${f.cola}`), exp: f => COLA_TXT[f.cola] || f.cola },
+        { k: 'sub', lbl: 'Estado', html: f => f.sub === 0 ? 'Atendida' : chipEst('bad', SUB_TXT[f.sub] || '—'), exp: f => SUB_TXT[f.sub] },
+        { k: 'dur', lbl: 'Duración', cls: 'r', fmt: fMS },
+        { k: 'motivo', lbl: 'Motivo', html: f => `<span style="white-space:normal">${esc(f.mot >= 0 ? f.motivo.split(' › ').slice(-1)[0] : '—')}</span>${f.recl ? ' ' + chipEst('bad', 'Reclamo') : ''}`, exp: f => f.mot >= 0 ? f.motivo : '' },
+        { k: 'p1', lbl: 'NPS', cls: 'c', html: f => f.p1 ? chipEst(f.p1 >= 9 ? 'ok' : f.p1 >= 7 ? 'warn' : 'bad', String(f.p1)) : '—', exp: f => f.p1 || null },
+        { k: 'p2', lbl: 'Resuelto', cls: 'c', html: f => f.p2 === 1 ? 'Sí' : f.p2 === 2 ? chipEst('bad', 'No') : '—', exp: f => f.p2 === 1 ? 'Sí' : f.p2 === 2 ? 'No' : '' },
+        { k: 'nota', lbl: 'Nota', cls: 'c', html: f => f.nota >= 0 ? chipEst(estado('nota', f.nota, f.area), String(f.nota)) : '—', exp: f => f.nota >= 0 ? f.nota : null },
+        { k: 'rec', lbl: 'Recontacto', cls: 'c', html: f => f.rec === 1 ? chipEst('warn', 'Sí') : f.rec === 0 ? 'No' : '<span class="muted">—</span>', exp: f => f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : '' }
+    ];
+    const pintar = () => {
+        const q = $q('#dq').value.trim().toLowerCase(), fx = cumple[$q('#df').value];
+        const d = q.replace(/\D/g, '');
+        const vis = rows.filter(r => fx(r) && (!q || (d && (r.ani.includes(d) || r.id.includes(d))) || (r.nombre || '').toLowerCase().includes(q)));
+        $q('#dn').textContent = `${fInt(vis.length)} llamadas`;
+        tabla(document.getElementById('tDet'), cols, { filas: vis, orden: { k: 'fh', dir: -1 }, exportar: 'Detalle de llamadas', hoja: 'Llamadas', filasMax: 300, alClic: f => fichaLlamada(f, rows) });
+    };
+    const $q = (s) => el.querySelector(s);
+    let tm = null;
+    $q('#dq').oninput = () => { clearTimeout(tm); tm = setTimeout(pintar, 250); };
+    $q('#df').onchange = pintar;
+    pintar();
+}
+function fichaLlamada(f, rows) {
+    const hist = f.ani && f.ani.length >= 8 ? rows.filter(r => r.ani === f.ani).sort((a, b) => (a.fecha + a.t).localeCompare(b.fecha + b.t) || a.t - b.t) : [];
+    const it = (l, v) => `<div class="it"><span>${l}</span><b>${v}</b></div>`;
+    modal({
+        titulo: `Llamada ${f.id}`, sub: `${fFecha(f.fecha)} · ${hms(f.t)} · ${COLA_TXT[f.cola] || 'Cola ' + f.cola}`, ancho: '900px',
+        cuerpo: `<div class="kv">
+            ${it('Teléfono', esc(f.ani || '—'))}${it('Asesor', esc(f.nombre || '—'))}${it('Estado', esc(SUB_TXT[f.sub] || '—'))}${it('Duración con el asesor', fMS(f.dur))}
+            ${it('Motivo', `<span style="font-size:13px">${esc(f.mot >= 0 ? f.motivo : 'Sin tipificar')}</span>`)}${it('Reclamo', f.recl ? 'Sí' : 'No')}
+            ${it('NPS (PRE1)', f.p1 || '—')}${it('¿Se resolvió? (PRE2)', f.p2 === 1 ? 'Sí' : f.p2 === 2 ? 'No' : '—')}${it('Nota Sento', f.nota >= 0 ? f.nota : '—')}
+            ${it('Volvió a llamar en 7 días', f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : 'Aún no se sabe')}</div>
+            ${hist.length > 1 ? `<h4 style="margin:18px 0 8px">Llamadas de este número en el periodo (${hist.length})</h4>
+            <div class="tbl-wrap" style="max-height:40vh"><table class="tbl"><thead><tr><th>Fecha</th><th>Asesor</th><th>Estado</th><th>Motivo</th><th class="c">NPS</th><th class="c">Nota</th></tr></thead><tbody>
+            ${hist.map(r => `<tr style="${r.id === f.id ? 'background:#eef4ff' : ''}"><td>${fCorta(r.fecha)} ${hms(r.t)}</td><td>${esc(r.nombre || '—')}</td><td>${esc(SUB_TXT[r.sub] || '')}</td><td style="white-space:normal">${esc(r.mot >= 0 ? motivoDe(r.mot).split(' › ').slice(-1)[0] : '—')}</td><td class="c">${r.p1 || '—'}</td><td class="c">${r.nota >= 0 ? r.nota : '—'}</td></tr>`).join('')}
+            </tbody></table></div>` : ''}`
+    });
 }
