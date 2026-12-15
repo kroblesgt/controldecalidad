@@ -1,0 +1,94 @@
+rules_version = '2';
+// =====================================================================
+// Métricas Call Center · reglas de seguridad de Firestore
+// Pegar en: Firebase → Firestore Database → Reglas → Publicar.
+//  - Solo entran usuarios activos registrados en «usuarios».
+//  - El rol «admin» puede todo. Los demás roles ven solo sus módulos,
+//    sus áreas y sus empresas (los datos de asesores se guardan separados
+//    por área y empresa, así que la regla se cumple documento por documento).
+//  - Los datos por cola (llamadas, servicio, NPS por cola) solo los ve
+//    quien puede ver todas las empresas.
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uDoc() { return /databases/$(database)/documents/usuarios/$(request.auth.uid); }
+    function me() { return get(uDoc()).data; }
+    function activo() { return signedIn() && exists(uDoc()) && me().activo == true; }
+    function esAdmin() { return activo() && me().rol == 'admin'; }
+    function rol() { return get(/databases/$(database)/documents/roles/$(me().rol)).data; }
+    function puede(m) { return activo() && (me().rol == 'admin' || m in rol().get('modulos', [])); }
+    function sincroniza() { return activo() && (me().rol == 'admin' || rol().get('sincronizar', false) == true); }
+    function misAreas() { return me().get('areas', []).size() > 0 ? me().areas : rol().get('areas', []); }
+    function misEmpresas() { return me().get('empresas', []).size() > 0 ? me().empresas : rol().get('empresas', []); }
+    function areaOk(a) { return me().rol == 'admin' || '*' in misAreas() || a in misAreas(); }
+    function empresaOk(e) { return me().rol == 'admin' || '*' in misEmpresas() || e in misEmpresas(); }
+    function todasEmpresas() { return me().rol == 'admin' || '*' in misEmpresas(); }
+    function bootstrap() { return /databases/$(database)/documents/config/bootstrap; }
+
+    // Perfiles: cada quien lee el suyo; el administrador gestiona todos.
+    // Excepción única: la primera cuenta (configuración inicial) se registra como administrador.
+    match /usuarios/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || esAdmin();
+      allow create: if esAdmin()
+        || (signedIn() && request.auth.uid == uid && !exists(bootstrap())
+            && request.resource.data.rol == 'admin' && request.resource.data.activo == true
+            && getAfter(bootstrap()).data.uid == uid);
+      allow update, delete: if esAdmin();
+    }
+
+    match /roles/{id} {
+      allow read: if signedIn();
+      allow write: if esAdmin();
+    }
+
+    match /config/bootstrap {
+      allow read: if true;
+      allow create: if signedIn() && !exists(bootstrap()) && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'admin';
+      allow update, delete: if false;
+    }
+    match /config/general {
+      allow read: if activo();
+      allow write: if esAdmin();
+    }
+    match /config/manifest {
+      allow read: if activo();
+      allow write: if sincroniza();
+    }
+
+    // Catálogo de asesores (nombres, área y empresa): solo quien sincroniza.
+    match /asesores/{id} {
+      allow read, write: if sincroniza();
+    }
+
+    // Datos por cola: no son de personas, pero suman a todas las empresas.
+    match /colas/{id} {
+      allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
+    match /c20/{id} {
+      allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
+    match /npsa/{id} {
+      allow read: if (puede('nps') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
+
+    // Datos por asesor: se revisan área y empresa de cada documento.
+    match /prod/{id} {
+      allow read: if (puede('productividad') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow write: if sincroniza();
+    }
+    match /notas/{id} {
+      allow read: if (puede('notas') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow write: if sincroniza();
+    }
+    match /nps/{id} {
+      allow read: if (puede('nps') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow write: if sincroniza();
+    }
+  }
+}
