@@ -5,7 +5,7 @@ import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } 
 import {
     S, db, $, esc, ok, redondear, fInt, fDec, fPct, fMS, fHM, fNota, fNps, fFecha, clavePeriodo, etiquetaPeriodo, diaSemana, DIAS_L,
     puede, todasEmpresas, nombreArea, nombreEmpresa, esAdmin, meta, Agg, agrupar, Datos, kpi, vacio, tabla, modal, confirmar, toast,
-    grafica, SERIE, ejePct, lsGet, lsSet
+    grafica, SERIE, ejePct, lsGet, lsSet, periodoAnterior
 } from './core.js';
 import { cargarMotivos, motivoDe, COLA_TXT, SUB_TXT } from './paginas.js';
 
@@ -68,7 +68,20 @@ const FUENTES = [
 ];
 const GRAFICAS = [['bar', 'Barras'], ['barh', 'Barras horizontales'], ['line', 'Líneas'], ['none', 'Sin gráfica']];
 const LIMITES = [[0, 'Todos'], [10, 'Primeros 10'], [20, 'Primeros 20'], [50, 'Primeros 50']];
-const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true });
+const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true, comparar: true, porcentajes: true });
+// Indicadores donde un valor más bajo es mejor (para pintar la variación en verde o rojo)
+const MENOR_MEJOR = new Set(['tmo', 'abandono', 'aband', 'asa', 'pOcio', 'pAdmin', 'pBano', 'rec', 'recl', 'pRecl', 'tardes', 'minTarde', 'antes', 'minAntes', 'aus', 'perd', 'perdE', 'detr', 'de', 'noAt', 'holdProm', 'acwProm']);
+const esPuntos = (fmt) => fmt === fPct || fmt === fNota || fmt === fNps;
+/** Variación contra el periodo anterior: puntos en porcentajes, notas y NPS; % en cantidades y tiempos */
+const variacion = (k, fmt, v, a) => {
+    if (!ok(v) || !ok(a)) return { txt: '—', n: null };
+    const d = v - a;
+    if (esPuntos(fmt)) { const p = fmt === fPct ? d * 100 : d; return { n: p, txt: `${p > 0 ? '+' : ''}${p.toLocaleString('es-GT', { maximumFractionDigits: 1, minimumFractionDigits: fmt === fPct ? 1 : 0 })} pts` }; }
+    if (a === 0) return { txt: '—', n: null };
+    const r = d / Math.abs(a) * 100; return { n: r, txt: `${r > 0 ? '+' : ''}${r.toLocaleString('es-GT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%` };
+};
+const varHtml = (k, x) => { if (x.n === null) return '<span class="muted">—</span>'; if (Math.abs(x.n) < 0.05) return `<span class="muted">${x.txt}</span>`; const bueno = (x.n > 0) !== MENOR_MEJOR.has(k); return `<span class="delta ${bueno ? 'up' : 'down'}" style="display:inline-flex"><i class="fas ${x.n > 0 ? 'fa-arrow-up' : 'fa-arrow-down'}"></i>${x.txt}</span>`; };
+const esConteo = (fmt) => fmt === fInt;
 
 // ---------------------------------------------------------------------
 // Vistas guardadas (colección «vistas»)
@@ -111,6 +124,8 @@ export async function custom(el, ctx) {
                 <div class="fgrp"><label>Gráfica</label><select class="select sm" id="cGraf">${opt(GRAFICAS, CFG.grafica)}</select></div>
                 <div class="fgrp"><label>Mostrar</label><select class="select sm" id="cLim">${opt(LIMITES, CFG.limite)}</select></div>
                 <div class="fgrp"><label>Formato</label><label class="check" style="height:32px"><input type="checkbox" id="cDash" ${CFG.dashboard ? 'checked' : ''}> Tarjetas de totales</label></div>
+                <div class="fgrp"><label>Comparativo</label><label class="check" style="height:32px"><input type="checkbox" id="cComp" ${CFG.comparar ? 'checked' : ''}> Contra el periodo anterior</label></div>
+                <div class="fgrp"><label>Porcentajes</label><label class="check" style="height:32px"><input type="checkbox" id="cPct" ${CFG.porcentajes ? 'checked' : ''}> ${CFG.columnas ? '% de cada fila' : '% del total'}</label></div>
             </div>
             <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
                 <div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
@@ -124,6 +139,8 @@ export async function custom(el, ctx) {
         $('#cGraf', el).onchange = (e) => { CFG.grafica = e.target.value; cambio(); };
         $('#cLim', el).onchange = (e) => { CFG.limite = Number(e.target.value); cambio(); };
         $('#cDash', el).onchange = (e) => { CFG.dashboard = e.target.checked; cambio(); };
+        $('#cComp', el).onchange = (e) => { CFG.comparar = e.target.checked; cambio(); };
+        $('#cPct', el).onchange = (e) => { CFG.porcentajes = e.target.checked; cambio(); };
         el.querySelectorAll('input[name="cMed"]').forEach(i => i.onchange = () => { const s = [...el.querySelectorAll('input[name="cMed"]:checked')].map(x => x.value); if (!s.length) { i.checked = true; return; } CFG.medidas = F().medidas.map(m => m[0]).filter(m => s.includes(m)); cambio(); });
         $('#cVista', el).onchange = (e) => { const v = vistas.find(x => x.id === e.target.value); if (!v) return; VISTA = v; CFG = { ...nueva(), ...v.config }; aplicarFiltrosVista(v); };
         $('#cNueva', el).onclick = () => { VISTA = null; CFG = nueva(); if (!fuentes.some(x => x.id === CFG.fuente)) CFG.fuente = fuentes[0].id; cambio(); };
@@ -174,16 +191,24 @@ export async function custom(el, ctx) {
         res.innerHTML = '<div class="card"><div class="card-b"><div class="skeleton" style="height:260px"></div></div></div>';
         let desde = ctx.desde; const hasta = ctx.hasta;
         if (f.id === 'det') { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
-        const [, rows] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, { area: ctx.area, emp: ctx.emp })]);
+        const [a0, a1] = periodoAnterior(desde, hasta);
+        const [, rows, prevRows] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, { area: ctx.area, emp: ctx.emp }),
+            CFG.comparar ? Datos.filas(f.ds, a0, a1, { area: ctx.area, emp: ctx.emp }) : []]);
         if (!ctx.vigente() || !$('#cRes', el)) return;
         if (!rows.length) { res.innerHTML = vacio('No hay datos con esta selección', 'Prueba con otro periodo, área o fuente de datos.', 'fa-table-cells'); return; }
         const dF = DIM[CFG.filas], dC = CFG.columnas ? DIM[CFG.columnas] : null;
         const meds = f.medidas.filter(m => CFG.medidas.includes(m[0]));
-        const total = f.agg(rows);
+        const total = f.agg(rows), comp = CFG.comparar && prevRows.length > 0, totalA = comp ? f.agg(prevRows) : {};
         let grupos = [...agrupar(rows, dF.fn)].map(([k, v]) => ({ k, etiqueta: dF.txt(k), filas: v, ...f.agg(v) }));
         const m0 = meds[0][0];
         grupos.sort(dF.tiempo ? (a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) : (a, b) => (b[m0] ?? -Infinity) - (a[m0] ?? -Infinity));
         if (CFG.limite && !dF.tiempo) grupos = grupos.slice(0, CFG.limite);
+        // Periodo anterior: mismo valor de la fila (asesor, área…) o, en filas de tiempo, la posición equivalente
+        if (comp) {
+            const prevG = [...agrupar(prevRows, dF.fn)].map(([k, v]) => ({ k, ...f.agg(v) }));
+            if (dF.tiempo && CFG.filas !== 'diaSem' && CFG.filas !== 'hora') { prevG.sort((a, b) => (a.k < b.k ? -1 : 1)); grupos.forEach((g, i) => { g.ant = prevG[i] || null; }); }
+            else { const m = new Map(prevG.map(x => [x.k, x])); grupos.forEach(g => { g.ant = m.get(g.k) || null; }); }
+        }
         let colsVal = [];
         if (dC) {
             colsVal = [...new Set(rows.map(dC.fn))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
@@ -192,7 +217,9 @@ export async function custom(el, ctx) {
         }
         // Tarjetas
         let html = '';
-        if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt })).join('')}</div>`;
+        if (comp) html += `<p class="muted" style="font-size:12.5px;margin:0">Comparado con el periodo anterior: del ${esc(fFecha(a0))} al ${esc(fFecha(a1))}.</p>`;
+        if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt, anterior: comp ? totalA[k] : null, mejor: MENOR_MEJOR.has(k) ? -1 : 1,
+            nota: comp && ok(totalA[k]) ? `Antes: ${fmt(totalA[k])}` : '' })).join('')}</div>`;
         const titulo = dC ? `${meds[0][1]} por ${dF.lbl.toLowerCase()} y ${dC.lbl.toLowerCase()}` : `${meds.map(m => m[1]).join(', ')} por ${dF.lbl.toLowerCase()}`;
         const nG = grupos.length, alto = CFG.grafica === 'barh' ? Math.max(260, Math.min(nG, 50) * 24 + 60) : 340;
         if (CFG.grafica !== 'none') html += `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3><div class="sub">Del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}</div></div></div><div class="card-b"><div class="chart-box" style="height:${alto}px"><canvas id="cG"></canvas></div></div></div>`;
@@ -205,7 +232,7 @@ export async function custom(el, ctx) {
             const esPct = (fmt) => fmt === fPct;
             if (dC) {
                 const series = colsVal.slice(0, 9);
-                datasets = series.map((cv, i) => ({ label: dC.txt(cv), data: grupos.map(g => g.c[cv]), backgroundColor: SERIE[i % SERIE.length], borderColor: SERIE[i % SERIE.length], tension: .3, pointRadius: 2 }));
+                const f0 = meds[0][2]; datasets = series.map((cv, i) => ({ label: dC.txt(cv), data: grupos.map(g => g.c[cv]), backgroundColor: SERIE[i % SERIE.length], borderColor: SERIE[i % SERIE.length], tension: .3, pointRadius: 2, fmtEtiqueta: f0 === fPct ? (v => Math.round(v * 100) + '%') : f0 === fMS ? fMS : f0 === fHM ? fHM : undefined }));
                 ejes[horiz ? 'x' : 'y'] = esPct(meds[0][2]) ? ejePct({ max: undefined }) : { beginAtZero: true };
             } else {
                 const dos = meds.slice(0, 3);
@@ -213,12 +240,17 @@ export async function custom(el, ctx) {
                 datasets = dos.map(([k, t, fmt], i) => {
                     const otroEje = i > 0 && esPct(fmt) !== pctPrin;
                     return { label: t, data: grupos.map(g => ok(g[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g[k]) : g[k]) : null), backgroundColor: SERIE[i], borderColor: SERIE[i], tension: .3, pointRadius: 2,
-                        [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
+                        [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: fmt === fPct ? (v => Math.round(v * 100) + '%') : fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
                 });
+                if (comp) {
+                    const [k, t, fmt] = dos[0];
+                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], tension: .3, pointRadius: 2,
+                        [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: datasets[0].fmtEtiqueta, order: 5 });
+                }
                 ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
                 if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? {} : ejePct({ max: undefined })) };
             }
-            const fmtTip = (c) => { const fmt = dC ? meds[0][2] : meds[c.datasetIndex]?.[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
+            const fmtTip = (c) => { const fmt = dC ? meds[0][2] : (meds[c.datasetIndex] || meds[0])[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
             grafica(document.getElementById('cG'), {
                 type: tipo, data: { labels: grupos.map(g => String(g.etiqueta)), datasets },
                 options: { indexAxis: horiz ? 'y' : 'x', spanGaps: true, interaction: { mode: 'index', intersect: false },
@@ -228,11 +260,25 @@ export async function custom(el, ctx) {
         }
         // Tabla
         const colsT = [{ k: 'etiqueta', lbl: dF.lbl, first: true, ...(dF.tiempo ? { exp: g => g.etiqueta } : {}) }];
-        if (dC) colsVal.forEach(cv => colsT.push({ k: 'c_' + cv, lbl: String(dC.txt(cv)), cls: 'r', fmt: meds[0][2] }));
-        if (dC) colsT.push({ k: m0, lbl: 'Total', cls: 'r', fmt: meds[0][2] });
-        else meds.forEach(([k, t, fmt]) => colsT.push({ k, lbl: t, cls: 'r', fmt }));
-        const filasT = grupos.map(g => { const o = { ...g }; if (dC) colsVal.forEach(cv => { o['c_' + cv] = g.c[cv]; }); delete o.filas; return o; });
-        const tot = { etiqueta: 'Total', ...total };
+        const conPct = CFG.porcentajes;
+        if (dC) {
+            const f0 = meds[0][2], pctFila = conPct && esConteo(f0);
+            colsVal.forEach(cv => colsT.push({ k: 'c_' + cv, lbl: String(dC.txt(cv)), cls: 'r', fmt: f0,
+                ...(pctFila ? { html: g => ok(g['c_' + cv]) ? `${f0(g['c_' + cv])}<br><small class="muted">${fPct(g[m0] ? g['c_' + cv] / g[m0] : null)}</small>` : '—', exp: g => g['c_' + cv] } : {}) }));
+            colsT.push({ k: m0, lbl: 'Total', cls: 'r', fmt: f0 });
+            if (conPct && esConteo(f0)) colsT.push({ k: 'pt_' + m0, lbl: '% del total', cls: 'r', fmt: fPct });
+            if (comp) { colsT.push({ k: 'a_' + m0, lbl: 'Total anterior', cls: 'r', fmt: f0 }); colsT.push({ k: 'v_' + m0, lbl: 'Variación', cls: 'r', html: g => varHtml(m0, variacion(m0, f0, g[m0], g['a_' + m0])), exp: g => variacion(m0, f0, g[m0], g['a_' + m0]).txt }); }
+        } else meds.forEach(([k, t, fmt]) => {
+            colsT.push({ k, lbl: t, cls: 'r', fmt });
+            if (conPct && esConteo(fmt)) colsT.push({ k: 'pt_' + k, lbl: `% ${t.toLowerCase()}`, cls: 'r', fmt: fPct, titulo: 'Participación sobre el total' });
+            if (comp) {
+                colsT.push({ k: 'a_' + k, lbl: `${t} anterior`, cls: 'r', fmt });
+                colsT.push({ k: 'v_' + k, lbl: 'Variación', cls: 'r', html: g => varHtml(k, variacion(k, fmt, g[k], g['a_' + k])), exp: g => variacion(k, fmt, g[k], g['a_' + k]).txt });
+            }
+        });
+        const ponerExtras = (o, base, ant) => meds.forEach(([k]) => { o['pt_' + k] = ok(base[k]) && total[k] ? base[k] / total[k] : null; o['a_' + k] = ant ? ant[k] : null; });
+        const filasT = grupos.map(g => { const o = { ...g }; if (dC) colsVal.forEach(cv => { o['c_' + cv] = g.c[cv]; }); ponerExtras(o, g, g.ant); delete o.filas; delete o.ant; return o; });
+        const tot = { etiqueta: 'Total', ...total }; ponerExtras(tot, total, comp ? totalA : null);
         if (dC) { const sub = agrupar(rows, dC.fn); colsVal.forEach(cv => { tot['c_' + cv] = sub.get(cv) ? f.agg(sub.get(cv))[m0] : null; }); }
         tabla(document.getElementById('cT'), colsT, { filas: filasT, total: tot, buscar: ['etiqueta'], exportar: VISTA?.nombre || 'Análisis personalizado', hoja: 'Datos', filasMax: 500 });
     };
