@@ -12,7 +12,14 @@ import { AREAS_BASE, EMPRESAS, PROD_CAMPOS } from './fuentes.js';
 // Configuración de Firebase (proyecto nuevo de Métricas)
 // Pegar aquí el bloque firebaseConfig de la consola de Firebase.
 // ---------------------------------------------------------------------
-export const FIREBASE_CONFIG = null;
+export const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyAMbW0Fdmxd-3931je_WuQmSV80ONQrPm8',
+    authDomain: 'metricas-call-center.firebaseapp.com',
+    projectId: 'metricas-call-center',
+    storageBucket: 'metricas-call-center.firebasestorage.app',
+    messagingSenderId: '463345222960',
+    appId: '1:463345222960:web:384293f6bb0062680334f5'
+};
 
 const params = new URLSearchParams(location.search);
 /** ?emu → usa los emuladores locales de Firebase (pruebas). */
@@ -426,6 +433,17 @@ export function kpi({ lbl, icon = '', valor, fmt = fInt, est = null, anterior = 
     </div>`;
 }
 export const metaTexto = (k, area, fmt) => { const m = meta(k, area); return ok(m) ? `Meta ${METAS.find(x => x.k === k)?.dir > 0 ? '≥' : '≤'} ${fmt(m)}` : ''; };
+/** Mensaje claro para los errores de Firebase Authentication. */
+export const mensajeAuth = (e) => ({
+    'auth/operation-not-allowed': 'En Firebase falta activar el acceso con correo: Authentication → Método de acceso → Correo electrónico/contraseña → Habilitar.',
+    'auth/configuration-not-found': 'En Firebase falta activar Authentication con el acceso por correo electrónico y contraseña.',
+    'auth/email-already-in-use': 'Ese correo ya tiene una cuenta.',
+    'auth/invalid-email': 'El correo no es válido.',
+    'auth/weak-password': 'La contraseña es muy débil: usa al menos 8 caracteres.',
+    'auth/network-request-failed': 'No hay conexión con Firebase. Revisa el internet e intenta de nuevo.',
+    'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.',
+    'permission-denied': 'Firebase no permitió guardar los datos. Revisa que las reglas de seguridad estén publicadas.'
+}[e?.code] || e?.message || String(e));
 export const vacio = (titulo, texto, icon = 'fa-chart-simple') => `<div class="empty"><i class="fas ${icon}"></i><h3>${esc(titulo)}</h3><div>${texto}</div></div>`;
 export const cargando = (n = 4) => `<div class="grid k4">${'<div class="card kpi"><div class="skeleton" style="height:14px;width:60%"></div><div class="skeleton" style="height:30px;width:45%;margin-top:10px"></div></div>'.repeat(n)}</div><div class="card"><div class="card-b"><div class="skeleton" style="height:280px"></div></div></div>`;
 

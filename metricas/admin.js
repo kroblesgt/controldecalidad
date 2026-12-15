@@ -7,7 +7,7 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBa
 import * as F from './fuentes.js';
 import {
     S, db, auth, authSec, $, esc, ok, fInt, fMS, fFecha, toast, modal, confirmar, vacio, Datos,
-    esAdmin, puedeSincronizar, areasConfig, nombreArea, nombreEmpresa, PERMISOS, ROLES_BASE, METAS, meta, limpiarCache, cargarXlsx
+    esAdmin, puedeSincronizar, areasConfig, nombreArea, nombreEmpresa, PERMISOS, ROLES_BASE, METAS, meta, limpiarCache, cargarXlsx, mensajeAuth
 } from './core.js';
 
 const pausa = () => new Promise(r => setTimeout(r, 0));
@@ -556,8 +556,7 @@ export async function usuarios(el, tab = 'u') {
                     usuarios(el, 'u');
                 } catch (e) {
                     console.error(e);
-                    const msg = e.code === 'auth/email-already-in-use' ? 'Ese correo ya tiene una cuenta.' : e.code === 'auth/weak-password' ? 'La contraseña es muy débil.' : e.message;
-                    toast('No se pudo guardar: ' + msg, 'error'); return false;
+                    toast('No se pudo guardar: ' + mensajeAuth(e), 'error', 9000); return false;
                 }
             } }]
         });
@@ -646,11 +645,14 @@ export async function metas(el) {
 // =====================================================================
 // PRIMER USO: roles y configuración iniciales
 // =====================================================================
+/** Crea solo lo que falte: roles base, configuración general y registro de datos. */
 export async function sembrarInicio() {
+    const [g, m, rs] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest')), getDocs(collection(db, 'roles'))]);
+    if (g.exists() && m.exists() && rs.size) return;
     const b = writeBatch(db);
-    for (const [id, r] of Object.entries(ROLES_BASE)) b.set(doc(db, 'roles', id), r);
-    b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(m => [m.k, m.def])), metasArea: {}, alias: {} });
-    b.set(doc(db, 'config', 'manifest'), { parts: {}, fuentes: {} });
+    if (!rs.size) for (const [id, r] of Object.entries(ROLES_BASE)) b.set(doc(db, 'roles', id), r);
+    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {} });
+    if (!m.exists()) b.set(doc(db, 'config', 'manifest'), { parts: {}, fuentes: {} });
     await b.commit();
 }
 export { meta };
