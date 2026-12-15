@@ -174,6 +174,7 @@ function armarEstructura() {
     const grupos = [...new Set(MODULOS.map(m => m.grupo))];
     const nombreRol = esAdmin() ? 'Administrador' : S.rol?.nombre || S.perfil.rol;
     app.innerHTML = `<div class="shell" id="shell">
+        <div class="sb-fondo" id="sbFondo"></div>
         <aside class="sidebar">
             <div class="sb-brand"><span class="mark"><i class="fas fa-chart-column"></i></span><div>Métricas<small>Call Center</small></div></div>
             ${grupos.map(g => {
@@ -187,12 +188,15 @@ function armarEstructura() {
         <div class="main">
             <header class="topbar">
                 <button class="btn ghost sm mobile-menu" id="menu"><i class="fas fa-bars"></i></button>
-                <div><h1 id="titulo"></h1><div class="crumb" id="crumb"></div></div>
+                <div class="tb-titulo"><h1 id="titulo"></h1><div class="crumb" id="crumb"></div></div>
+                <button class="btn sm f-toggle" id="fToggle" aria-label="Filtros"><i class="fas fa-sliders"></i> Filtros<span class="n hidden"></span></button>
                 <div class="filters" id="filtros"></div>
             </header>
             <main class="content"><div id="ayuda"></div><div id="contenido" class="content-in"></div></main>
         </div></div>`;
     $('#menu').onclick = () => $('#shell').classList.toggle('menu-open');
+    $('#sbFondo').onclick = () => $('#shell').classList.remove('menu-open');
+    $('#fToggle').onclick = () => document.querySelector('.topbar').classList.toggle('filtros-abiertos');
     $('#cuenta').onclick = () => {
         const m = modal({
             titulo: S.perfil.nombre, sub: `${S.perfil.email} · ${nombreRol}`,
@@ -238,7 +242,7 @@ function pintarAyuda(mod) {
     const viejo = puedeSincronizar() && Object.keys(S.manifest?.fuentes || {}).length && (S.manifest?.ultimo?.version || 0) < VERSION_DATOS;
     const aviso = viejo ? `<div class="alert warn" style="margin-bottom:14px"><i class="fas fa-rotate"></i><div>Se corrigieron cálculos de la app. Ve a <a href="#/fuentes">Fuentes de datos</a> y pulsa <b>Sincronizar todo</b> para actualizar los datos.</div></div>` : '';
     if (!a) { box.innerHTML = aviso; return; }
-    const cerrada = lsGet('metricas.ayuda.' + mod.id, false);
+    const cerrada = lsGet('metricas.ayuda.' + mod.id, window.innerWidth <= 760);
     box.innerHTML = aviso + `<details class="ayuda" ${cerrada ? '' : 'open'}><summary><i class="fas fa-circle-info"></i> ¿Para qué sirve este módulo?</summary>
         <div class="ayuda-b"><p>${esc(a.para)}</p><div class="ayuda-t">Qué puedes medir</div><ul>${a.mide.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`;
     box.querySelector('details').ontoggle = (e) => lsSet('metricas.ayuda.' + mod.id, !e.target.open);
@@ -246,7 +250,9 @@ function pintarAyuda(mod) {
 
 function pintarFiltros(mod) {
     const box = $('#filtros');
-    if (!ANALISIS.has(mod.id)) { box.innerHTML = ''; return; }
+    const tg = $('#fToggle');
+    if (!ANALISIS.has(mod.id)) { box.innerHTML = ''; tg.style.visibility = 'hidden'; document.querySelector('.topbar').classList.remove('filtros-abiertos'); return; }
+    tg.style.visibility = '';
     const f = S.filtros, areas = areasVisibles(), emps = empresasVisibles();
     const verEmp = emps.length > 1 && mod.id !== 'llamadas';
     const grupo = (lbl, html, activo = false) => `<div class="fgrp ${activo ? 'activo' : ''}"><label>${lbl}</label>${html}</div>`;
@@ -259,6 +265,7 @@ function pintarFiltros(mod) {
         ${areas.length > 1 ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
         ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
         ${f.preset !== 'mes' || f.gran !== 'dia' || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, por día, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
+    tg.querySelector('.n').classList.toggle('hidden', !$('#fReset'));
     if ($('#fReset')) $('#fReset').onclick = () => { f.preset = 'mes'; [f.desde, f.hasta] = rangoPreset('mes'); f.gran = 'dia'; if (areas.length > 1) f.area = '*'; f.emp = '*'; pintarFiltros(mod); guardarFiltros(); mostrar(); };
     const aplicar = () => { guardarFiltros(); mostrar(); };
     $('#fPre').onchange = (e) => { f.preset = e.target.value; const r = rangoPreset(f.preset); if (r) [f.desde, f.hasta] = r; pintarFiltros(mod); aplicar(); };
