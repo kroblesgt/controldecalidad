@@ -47,7 +47,8 @@ const FUENTES = [
     { id: 'prod', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['llam', 'Llamadas entrantes', fInt], ['llamS', 'Llamadas salientes', fInt], ['lph', 'Llamadas por hora', v => fDec(v, 2)], ['tmo', 'TMO', fMS], ['login', 'Horas de login', fHM],
         ['loginDia', 'Login por día', fHM], ['pOcio', '% Ocio', fPct], ['pAdmin', '% Administrativo', fPct], ['pBano', '% Baño', fPct], ['pCoach', '% Coaching', fPct],
-        ['convProm', 'Conversación promedio', fMS], ['holdProm', 'Hold promedio', fMS], ['acwProm', 'Postview promedio', fMS], ['perdE', 'Sonaron sin contestar', fInt], ['dias', 'Días con login', fInt]] },
+        ['convProm', 'Conversación promedio', fMS], ['holdProm', 'Hold promedio', fMS], ['acwProm', 'Postview promedio', fMS], ['perdE', 'Sonaron sin contestar', fInt], ['dias', 'Días con login', fInt],
+        ['noConS', 'Salientes no conectadas', fInt], ['pConv', '% Conversación', fPct], ['pAlm', '% Almuerzo', fPct], ['pDesc', '% Descanso', fPct], ['pRrss', '% Redes sociales', fPct], ['pCrm', '% CRM y marcado', fPct], ['ocio', 'Horas de ocio', fHM], ['admin', 'Horas administrativo', fHM]] },
     { id: 'notas', lbl: 'Notas de calidad (Sento)', ds: 'notas', agg: Agg.notas, req: () => puede('notas') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['nota', 'Nota promedio', fNota], ['n', 'Llamadas evaluadas', fInt]] },
     { id: 'nps', lbl: 'NPS y FRC por asesor', ds: 'nps', agg: Agg.nps, req: () => puede('nps') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
