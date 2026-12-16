@@ -236,7 +236,8 @@ const AYUDA = {
     custom: { para: 'Armar tus propias tablas y gráficas con cualquier base, como una tabla dinámica de Excel, y guardarlas como vistas.',
         mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Porcentajes: participación de cada fila sobre el total, o de cada columna dentro de la fila', 'Comparativo contra el periodo anterior: valor anterior y variación (en puntos para porcentajes, notas y NPS)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
     detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
-        mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos'] }
+        mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos'],
+        nota: 'Las entrantes y atendidas se cuentan igual que en el Resumen (reporte de colas de Neotel): una llamada transferida cuenta por cada asesor que la atendió y no se incluyen las que no pasan por una cola. «Llamadas distintas» cuenta cada llamada una sola vez.' }
 };
 function pintarAyuda(mod) {
     const box = $('#ayuda'), a = AYUDA[mod.id];
@@ -246,7 +247,7 @@ function pintarAyuda(mod) {
     if (!a) { box.innerHTML = aviso; return; }
     const cerrada = lsGet('metricas.ayuda.' + mod.id, window.innerWidth <= 760);
     box.innerHTML = aviso + `<details class="ayuda" ${cerrada ? '' : 'open'}><summary><i class="fas fa-circle-info"></i> ¿Para qué sirve este módulo?</summary>
-        <div class="ayuda-b"><p>${esc(a.para)}</p><div class="ayuda-t">Qué puedes medir</div><ul>${a.mide.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>`;
+        <div class="ayuda-b"><p>${esc(a.para)}</p><div class="ayuda-t">Qué puedes medir</div><ul>${a.mide.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${a.nota ? `<p class="muted" style="margin-top:8px">${esc(a.nota)}</p>` : ''}</div></details>`;
     box.querySelector('details').ontoggle = (e) => lsSet('metricas.ayuda.' + mod.id, !e.target.open);
 }
 

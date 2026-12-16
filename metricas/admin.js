@@ -121,7 +121,7 @@ async function guardarPartes(dsLista, partes, meses, ui = () => {}, [p0, p1] = [
     await refrescarManifest();
     return { escritas: escribir.length, borradas: borrar.length };
 }
-const NOMBRE_DS = { cal: 'Datos para la app de calidad', prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC', npsa: 'NPS por cola', colas: 'Llamadas por hora', c20: 'Servicio 20 s', det: 'Detalle por llamada', llam: 'Llamadas por asesor', tipa: 'Tipificaciones', adh: 'Adherencia' };
+const NOMBRE_DS = { h20: 'Servicio 20 s por hora', cal: 'Datos para la app de calidad', prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC', npsa: 'NPS por cola', colas: 'Llamadas por hora', c20: 'Servicio 20 s', det: 'Detalle por llamada', llam: 'Llamadas por asesor', tipa: 'Tipificaciones', adh: 'Adherencia' };
 /**
  * Vuelve a repartir los datos ya guardados de un conjunto por asesor (prod, notas, nps)
  * según el área, la empresa, la visibilidad y los vínculos actuales del catálogo. No necesita los Excel.
@@ -236,7 +236,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
     // 4) Registros de cada conjunto
     ui('Cruzando las bases…', 64); await pausa();
     const regs = {};
-    for (const id of ['colas', 'c20', 'prod', 'nps', 'notas']) if (lect[id]) Object.assign(regs, F.registrosDe(lect[id], cat, alias));
+    for (const id of ['colas', 'c20', 'h20', 'prod', 'nps', 'notas']) if (lect[id]) Object.assign(regs, F.registrosDe(lect[id], cat, alias));
     const cruces = F.cruzar({ llamadas: lect.llamadas, logs: lect.logs, tipif: lect.tipif }, snaps, (a) => cat.get(a)?.area || 'otras');
     if (lect.llamadas) { regs.det = cruces.det; regs.llam = cruces.llam; regs.tipa = cruces.tipa; }
     if (lect.logs && snaps.length) regs.adh = cruces.adh;
@@ -269,7 +269,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
     }
     // 6) Registro de cada base
     ui('Guardando el registro…', 98);
-    const DS_DE = { colas: ['colas'], c20: ['c20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
+    const DS_DE = { colas: ['colas'], c20: ['c20'], h20: ['h20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
     const fuentes = {};
     for (const id of ids) {
         const f = meta[id] || archivos[id], r = (DS_DE[id] || []).map(ds => rango[ds]).find(Boolean) || [null, null];
