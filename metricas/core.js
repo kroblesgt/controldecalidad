@@ -724,6 +724,28 @@ if (window.Chart) {
     Chart.defaults.scale.grid.color = '#e9edf3';
     // Las líneas de meta ya dicen su valor en la leyenda: no se repiten en el recuadro al pasar el cursor
     Chart.defaults.plugins.tooltip.filter = (it) => !/^meta/i.test(it.dataset?.label || '');
+    // Meta de cada barra: una raya punteada sobre cada barra del indicador (dataset.meta), para que no se confunda con la de otro
+    Chart.register({
+        id: 'metaBarra',
+        afterDatasetsDraw(chart) {
+            const { ctx } = chart, horiz = chart.options.indexAxis === 'y';
+            chart.data.datasets.forEach((d, i) => {
+                if (typeof d.meta !== 'number' || !chart.isDatasetVisible(i)) return;
+                const mt = chart.getDatasetMeta(i); if (mt.type !== 'bar') return;
+                const esc = chart.scales[horiz ? mt.xAxisID : mt.yAxisID]; if (!esc) return;
+                const p = esc.getPixelForValue(d.meta);
+                ctx.save(); ctx.strokeStyle = d.colorMeta || '#1a2b4c'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
+                for (const el of mt.data) {
+                    if (el.skip) continue;
+                    const { x, y, width, height } = el.getProps(['x', 'y', 'width', 'height'], true), h = (horiz ? height : width) / 2 + 4;
+                    ctx.beginPath();
+                    if (horiz) { ctx.moveTo(p, y - h); ctx.lineTo(p, y + h); } else { ctx.moveTo(x - h, p); ctx.lineTo(x + h, p); }
+                    ctx.stroke();
+                }
+                ctx.restore();
+            });
+        }
+    });
     // Valores sobre las gráficas: números en barras y en líneas con puntos
     Chart.register({
         id: 'valores',
