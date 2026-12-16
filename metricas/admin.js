@@ -632,11 +632,12 @@ export async function usuarios(el, tab = 'u') {
             ${lista.map(u => `<tr data-uid="${esc(u.uid)}"><td class="name">${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(nombreRol(u.rol))}</td>
                 <td>${u.rol === 'admin' ? 'Todas' : resumenLista(u.areas, nombreArea)}</td><td>${u.rol === 'admin' ? 'Todas' : resumenLista(u.empresas, nombreEmpresa)}</td>
                 <td class="c">${u.activo !== false ? '<span class="chip ok">Activo</span>' : '<span class="chip bad">Inactivo</span>'}</td>
-                <td><button class="btn sm ghost" data-e><i class="fas fa-pen"></i> Editar</button><button class="btn sm ghost" data-r title="Enviar correo para cambiar la contraseña"><i class="fas fa-key"></i></button></td></tr>`).join('')}
+                <td>${u.rol === 'admin' && !esAdmin() ? '' : '<button class="btn sm ghost" data-e><i class="fas fa-pen"></i> Editar</button><button class="btn sm ghost" data-r title="Enviar correo para cambiar la contraseña"><i class="fas fa-key"></i></button>'}</td></tr>`).join('')}
             </tbody></table></div>`;
         $('#unuevo', cont).onclick = () => editarUsuario(null);
         cont.querySelectorAll('tr[data-uid]').forEach(tr => {
             const u = lista.find(x => x.uid === tr.dataset.uid);
+            if (!tr.querySelector('[data-e]')) return;
             tr.querySelector('[data-e]').onclick = () => editarUsuario(u);
             tr.querySelector('[data-r]').onclick = async () => {
                 if (!(await confirmar('Cambiar contraseña', `Se enviará a <b>${esc(u.email)}</b> un correo para que elija una contraseña nueva.`, 'Enviar correo'))) return;
@@ -647,7 +648,7 @@ export async function usuarios(el, tab = 'u') {
         cont.innerHTML = `<div class="toolbar"><div class="grow"></div><button class="btn primary sm" id="rnuevo"><i class="fas fa-plus"></i> Nuevo rol</button></div>
             <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Rol</th><th>Módulos</th><th>Áreas</th><th>Empresas</th><th class="c">Exportar</th><th class="c">Sincronizar</th><th class="r">Usuarios</th><th></th></tr></thead><tbody>
             <tr><td class="name">Administrador</td><td style="white-space:normal;min-width:240px">Todos, incluida la administración</td><td>Todas</td><td>Todas</td><td class="c">Sí</td><td class="c">Sí</td><td class="r">${lista.filter(u => u.rol === 'admin').length}</td><td class="muted">Fijo</td></tr>
-            ${Object.entries(roles).map(([id, r]) => `<tr data-rid="${esc(id)}"><td class="name">${esc(r.nombre)}</td><td style="white-space:normal;min-width:240px">${esc((r.modulos || []).map(m => PERMISOS.find(p => p.id === m)?.nombre || m).join(', ') || '—')}</td>
+            ${Object.entries(roles).map(([id, r]) => `<tr data-rid="${esc(id)}"><td class="name">${esc(r.nombre)}</td><td style="white-space:normal;min-width:240px">${esc(PERMISOS.filter(p => (r.modulos || []).includes(p.id) || (p.id === 'fuentes' && r.sincronizar)).map(p => p.nombre).join(', ') || '—')}</td>
                 <td>${r.areas?.includes('*') ? 'Todas' : r.areas?.length ? esc(r.areas.map(nombreArea).join(', ')) : '<span class="muted">Se asignan a cada usuario</span>'}</td>
                 <td>${r.empresas?.includes('*') ? 'Todas' : esc((r.empresas || []).map(nombreEmpresa).join(', '))}</td>
                 <td class="c">${r.exportar ? 'Sí' : 'No'}</td><td class="c">${r.sincronizar ? 'Sí' : 'No'}</td><td class="r">${lista.filter(u => u.rol === id).length}</td>
@@ -658,7 +659,7 @@ export async function usuarios(el, tab = 'u') {
     }
     function editarUsuario(u) {
         const nuevo = !u;
-        const rolSel = u?.rol || Object.keys(roles)[0] || 'admin';
+        const rolSel = u?.rol || Object.keys(roles)[0] || (esAdmin() ? 'admin' : '');
         const m = modal({
             titulo: nuevo ? 'Nuevo usuario' : 'Editar usuario', sub: nuevo ? 'La persona entrará con su correo y la contraseña temporal; luego puede cambiarla.' : u.email,
             cuerpo: `
@@ -666,7 +667,7 @@ export async function usuarios(el, tab = 'u') {
                 <div class="field"><label>Correo</label><input class="input" id="ue" type="email" value="${esc(u?.email || '')}" ${nuevo ? '' : 'disabled'}></div></div>
                 ${nuevo ? '<div class="field"><label>Contraseña temporal</label><input class="input" id="up" type="text" placeholder="Mínimo 8 caracteres"><span class="hint">Compártela por un medio privado. La persona puede cambiarla con «Olvidé mi contraseña».</span></div>' : ''}
                 <div class="row2"><div class="field"><label>Rol</label><select class="select" id="ur" ${u?.uid === S.user.uid ? 'disabled' : ''}>
-                    <option value="admin" ${rolSel === 'admin' ? 'selected' : ''}>Administrador</option>${Object.entries(roles).map(([id, r]) => `<option value="${esc(id)}" ${rolSel === id ? 'selected' : ''}>${esc(r.nombre)}</option>`).join('')}</select></div>
+                    ${esAdmin() ? `<option value="admin" ${rolSel === 'admin' ? 'selected' : ''}>Administrador</option>` : ''}${Object.entries(roles).map(([id, r]) => `<option value="${esc(id)}" ${rolSel === id ? 'selected' : ''}>${esc(r.nombre)}</option>`).join('')}</select></div>
                 <div class="field"><label>Estado</label><select class="select" id="ua" ${u?.uid === S.user.uid ? 'disabled' : ''}><option value="1" ${u?.activo !== false ? 'selected' : ''}>Activo</option><option value="0" ${u?.activo === false ? 'selected' : ''}>Inactivo (no puede entrar)</option></select></div></div>
                 <div id="uScope">
                     <div class="field"><label>Áreas que puede ver</label>${checks('areas', areasConfig(), u?.areas || [], 'Usar las del rol')}<span class="hint">Si marcas «Usar las del rol», aplica lo definido en el rol. Para un Team Leader, marca solo su área.</span></div>
@@ -711,17 +712,18 @@ export async function usuarios(el, tab = 'u') {
         b.querySelector('#ur').onchange = sc; sc();
     }
     function editarRol(id) {
-        const r = id ? roles[id] : { nombre: '', modulos: ['productividad', 'notas', 'nps', 'desempeno'], areas: [], empresas: ['*'], exportar: true, sincronizar: false };
+        const r = id ? roles[id] : { nombre: '', modulos: ['resumen', 'productividad', 'notas', 'nps', 'desempeno'], areas: [], empresas: ['*'], exportar: true, sincronizar: false };
+        const tiene = (p) => r.modulos?.includes(p) || (p === 'fuentes' && r.sincronizar);
+        const gruposP = [...new Set(PERMISOS.map(p => p.grupo))];
         const mr = modal({
             titulo: id ? 'Editar rol' : 'Nuevo rol',
             cuerpo: `
                 <div class="field"><label>Nombre del rol</label><input class="input" id="rn" value="${esc(r.nombre)}"></div>
-                <div class="field"><label>Módulos</label><div class="checks">${PERMISOS.map(p => `<label class="check" title="${esc(p.hint || '')}"><input type="checkbox" name="mod" value="${p.id}" ${r.modulos?.includes(p.id) ? 'checked' : ''}> ${esc(p.nombre)}</label>`).join('')}</div>
-                    <span class="hint">«Llamadas y servicio» y el NPS por cola solo se muestran a roles que ven todas las empresas.</span></div>
+                <div class="field"><label>Módulos (los mismos del menú)</label>${gruposP.map(g => `<div class="perm-g">${esc(g)}</div><div class="checks">${PERMISOS.filter(p => p.grupo === g).map(p => `<label class="check" title="${esc(p.hint || '')}"><input type="checkbox" name="mod" value="${p.id}" ${tiene(p.id) ? 'checked' : ''}> ${esc(p.nombre)}</label>`).join('')}</div>`).join('')}
+                    <span class="hint">«Llamadas y servicio», «Detalle por llamada» y el NPS por cola solo se muestran a roles que ven todas las empresas. «Asesores» necesita también «Fuentes de datos». Con «Usuarios y roles» no se pueden crear ni cambiar administradores.</span></div>
                 <div class="field"><label>Áreas</label>${checks('areas', areasConfig(), r.areas || [], 'Todas las áreas')}<span class="hint">Déjalas sin marcar para asignarlas a cada usuario (por ejemplo, Team Leaders).</span></div>
                 <div class="field"><label>Empresas</label>${checks('empresas', F.EMPRESAS, r.empresas || [], 'Todas las empresas')}</div>
-                <div style="display:flex;gap:20px"><label class="check"><input type="checkbox" id="rx" ${r.exportar ? 'checked' : ''}> Puede exportar a Excel</label>
-                <label class="check"><input type="checkbox" id="rs" ${r.sincronizar ? 'checked' : ''}> Puede sincronizar fuentes</label></div>`,
+                <div style="display:flex;gap:20px"><label class="check"><input type="checkbox" id="rx" ${r.exportar ? 'checked' : ''}> Puede exportar a Excel</label></div>`,
             botones: [
                 ...(id ? [{ txt: '<i class="fas fa-trash"></i> Eliminar', cls: 'danger', accion: async () => {
                     if (lista.some(u => u.rol === id)) { toast('Hay usuarios con este rol: cámbialos antes de eliminarlo.', 'warn'); return false; }
@@ -734,7 +736,8 @@ export async function usuarios(el, tab = 'u') {
                     if (!nombre) { toast('Escribe el nombre del rol.', 'warn'); return false; }
                     const empresas = leerChecks(mm, 'empresas');
                     if (!empresas.length) { toast('Marca al menos una empresa.', 'warn'); return false; }
-                    const data = { nombre, modulos: [...mm.querySelectorAll('input[name="mod"]:checked')].map(i => i.value), areas: leerChecks(mm, 'areas'), empresas, exportar: mm.querySelector('#rx').checked, sincronizar: mm.querySelector('#rs').checked };
+                    const modulos = [...mm.querySelectorAll('input[name="mod"]:checked')].map(i => i.value);
+                    const data = { nombre, modulos, areas: leerChecks(mm, 'areas'), empresas, exportar: mm.querySelector('#rx').checked, sincronizar: modulos.includes('fuentes') };
                     const rid = id || F.slug(nombre).slice(0, 30) || 'rol_' + Date.now();
                     if (!id && (rid === 'admin' || roles[rid])) { toast('Ya existe un rol con ese nombre.', 'warn'); return false; }
                     try { await setDoc(doc(db, 'roles', rid), data); toast('Rol guardado.'); usuarios(el, 'r'); }
@@ -743,6 +746,9 @@ export async function usuarios(el, tab = 'u') {
             ]
         });
         enlazarTodas(mr.el);
+        // «Asesores» trabaja con las fuentes: al marcarlo se marca también «Fuentes de datos»
+        const ca = mr.el.querySelector('input[name="mod"][value="asesores"]'), cf = mr.el.querySelector('input[name="mod"][value="fuentes"]');
+        if (ca && cf) { ca.onchange = () => { if (ca.checked) cf.checked = true; }; cf.onchange = () => { if (!cf.checked) ca.checked = false; }; }
     }
 }
 
@@ -787,14 +793,23 @@ export async function metas(el) {
 // =====================================================================
 // PRIMER USO: roles y configuración iniciales
 // =====================================================================
-/** Versión 2: agrega los módulos de cruces a los roles base que ya existían. */
-export async function migrar() {
-    const b = writeBatch(db);
-    for (const [id, r] of Object.entries(ROLES_BASE)) {
-        const sn = await getDoc(doc(db, 'roles', id));
-        if (sn.exists()) b.update(doc(db, 'roles', id), { modulos: [...new Set([...(sn.data().modulos || []), ...r.modulos.filter(m => ['tipif', 'adherencia', 'detalle', 'custom'].includes(m))])] });
+/**
+ * Versión 3: agrega los módulos de cruces a los roles base. Versión 4: un permiso por módulo del menú; cada rol conserva lo
+ * que ya veía (Resumen si veía algún indicador, Llamadas por agente si veía productividad, Recontactos si veía tipificaciones,
+ * Fuentes de datos si podía sincronizar).
+ */
+export async function migrar(desde = 1) {
+    const b = writeBatch(db), rs = await getDocs(collection(db, 'roles'));
+    for (const d of rs.docs) {
+        const r = d.data(), m = new Set(r.modulos || []);
+        if (desde < 3 && ROLES_BASE[d.id]) ROLES_BASE[d.id].modulos.filter(x => ['tipif', 'adherencia', 'detalle', 'custom'].includes(x)).forEach(x => m.add(x));
+        if (['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(x => m.has(x))) m.add('resumen');
+        if (m.has('productividad')) m.add('llamAgente');
+        if (m.has('tipif')) m.add('recontactos');
+        if (r.sincronizar) m.add('fuentes');
+        b.update(doc(db, 'roles', d.id), { modulos: [...m] });
     }
-    b.set(doc(db, 'config', 'general'), { version: 3 }, { merge: true });
+    b.set(doc(db, 'config', 'general'), { version: 4 }, { merge: true });
     await b.commit();
 }
 /** Crea solo lo que falte: roles base, configuración general y registro de datos. */
@@ -803,7 +818,7 @@ export async function sembrarInicio() {
     if (g.exists() && m.exists() && rs.size) return;
     const b = writeBatch(db);
     if (!rs.size) for (const [id, r] of Object.entries(ROLES_BASE)) b.set(doc(db, 'roles', id), r);
-    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {}, version: 3 });
+    if (!g.exists()) b.set(doc(db, 'config', 'general'), { areas: F.AREAS_BASE, metas: Object.fromEntries(METAS.map(x => [x.k, x.def])), metasArea: {}, alias: {}, version: 4 });
     if (!m.exists()) b.set(doc(db, 'config', 'manifest'), { parts: {}, fuentes: {} });
     await b.commit();
 }
