@@ -273,6 +273,7 @@ export const Agg = {
         return { ...t, aband: t.tot - t.at, atencion: t.tot ? t.at / t.tot : null, servicio: t.tot ? t.ns / t.tot : null, abandono: t.tot ? (t.tot - t.at) / t.tot : null, asa: t.at ? t.espera / t.at : null, convProm: t.at ? t.conv / t.at : null };
     },
     c20(rows) { const t = sumar(rows, ['tot', 'at', 'ns']); return { ...t, servicio20: t.tot ? t.ns / t.tot : null }; },
+    h20(rows) { const t = sumar(rows, ['tot', 'at', 'ns']); return { ...t, servicio20: t.tot ? t.ns / t.tot : null }; },
     prod(rows) {
         const t = sumar(rows, PROD_F);
         t.dias = rows.length;
@@ -642,6 +643,8 @@ if (window.Chart) {
     Chart.defaults.maintainAspectRatio = false;
     Chart.defaults.layout = { padding: { top: 18 } };
     Chart.defaults.scale.grid.color = '#e9edf3';
+    // Las líneas de meta ya dicen su valor en la leyenda: no se repiten en el recuadro al pasar el cursor
+    Chart.defaults.plugins.tooltip.filter = (it) => !/^meta/i.test(it.dataset?.label || '');
     // Valores sobre las gráficas: números en barras y en líneas con puntos
     Chart.register({
         id: 'valores',
@@ -693,6 +696,18 @@ if (window.Chart) {
             });
         }
     });
+}
+/**
+ * Línea punteada de la meta de un indicador (vacía si no tiene meta). n: cantidad de puntos de la gráfica.
+ * op: { nombre, color, eje, conv (para graficar en otra escala, p. ej. minutos), fmt }
+ */
+export function lineaMeta(k, area, n, op = {}) {
+    const m = meta(k, area); if (!ok(m) || !n) return [];
+    const def = METAS.find(x => x.k === k);
+    const txt = op.fmt ? op.fmt(m) : def?.tipo === 'pct' ? `${Math.round(m * 1000) / 10}%` : def?.tipo === 'seg' ? fMS(m) : String(m);
+    return [{ type: 'line', label: `Meta ${op.nombre || def?.lbl || ''} (${def?.dir < 0 ? '≤ ' : '≥ '}${txt})`, data: Array(n).fill(op.conv ? op.conv(m) : m),
+        borderColor: op.color || 'rgba(18,128,92,.75)', backgroundColor: 'transparent', borderDash: [7, 5], borderWidth: 2, pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0,
+        fill: false, tension: 0, etiquetas: false, order: 0, ...(op.eje ? { yAxisID: op.eje } : {}) }];
 }
 /** Letra de los nombres en los ejes (asesores, motivos, días). */
 export const LETRA_EJE = { size: 14, weight: '500' };

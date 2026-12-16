@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -40,8 +40,15 @@ const npsDeArea = (ctx) => todasEmpresas() && ctx.emp === '*';
  * con la meta de servicio como línea. Las cantidades van en la tabla de abajo.
  */
 const fPctE = (v) => `${(Math.round(v * 1000) / 10).toLocaleString('es-GT', { minimumFractionDigits: 1 })}%`;
+/** Metas de atención, servicio (15 s y/o 20 s, juntas si son iguales) y abandono, cada una del color de su barra. */
+function metasServicio(n, ar, eje) {
+    const op = (nombre, color) => ({ nombre, color, ...(eje ? { eje } : {}) });
+    const s15 = verNS('15') ? meta('servicio', ar) : null, s20 = verNS('20') ? meta('servicio20', ar) : null;
+    const serv = ok(s15) && ok(s20) && s15 === s20 ? lineaMeta('servicio', ar, n, op('de servicio 15 y 20 s', 'rgba(18,128,92,.85)'))
+        : [...(ok(s15) ? lineaMeta('servicio', ar, n, op('de servicio 15 s', 'rgba(18,128,92,.85)')) : []), ...(ok(s20) ? lineaMeta('servicio20', ar, n, op('de servicio 20 s', 'rgba(14,138,138,.85)')) : [])];
+    return eje ? serv : [...lineaMeta('atencion', ar, n, op('de atención', 'rgba(43,89,195,.8)')), ...serv, ...lineaMeta('abandono', ar, n, op('de abandono', 'rgba(194,65,45,.8)'))];
+}
 function graficaServicio(canvas, ks, gran, m, m20, ar) {
-    const metaS = meta(verNS('15') ? 'servicio' : 'servicio20', ar);
     // En pantallas angostas la gráfica se desliza de lado para que cada barra conserve su número
     const nBarras = 2 + (verNS('15') ? 1 : 0) + (verNS('20') ? 1 : 0), box = canvas?.parentElement, ancho = ks.length * (nBarras * 34 + 28);
     if (box && box.clientWidth < ancho) {
@@ -56,7 +63,7 @@ function graficaServicio(canvas, ks, gran, m, m20, ar) {
             ...(verNS('15') ? [{ label: '% Servicio 15 s', data: ks.map(k => m.get(k)?.servicio ?? null), backgroundColor: COLOR.verde, borderRadius: 4, fmtEtiqueta: fPctE }] : []),
             ...(verNS('20') ? [{ label: '% Servicio 20 s', data: ks.map(k => m20.get(k)?.servicio20 ?? null), backgroundColor: COLOR.teal, borderRadius: 4, fmtEtiqueta: fPctE }] : []),
             { label: '% Abandono', data: ks.map(k => m.get(k)?.abandono ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, fmtEtiqueta: fPctE },
-            ...(ok(metaS) ? [{ type: 'line', label: `Meta de servicio (${fPct(metaS, 0)})`, data: ks.map(() => metaS), borderColor: 'rgba(22,163,74,.6)', borderDash: [6, 5], borderWidth: 2, pointRadius: 0, etiquetas: false }] : [])
+            ...metasServicio(ks.length, ar)
         ] },
         options: { layout: { padding: { top: 24 } }, interaction: { mode: 'index', intersect: false }, datasets: { bar: { categoryPercentage: .8, barPercentage: .94 } },
             scales: { x: { grid: { display: false }, ticks: { font: { size: 14, weight: '600' } } }, y: ejePct({ max: 1.05, ticks: { callback: v => v <= 1 ? Math.round(v * 100) + '%' : '' } }) },
@@ -134,6 +141,8 @@ export async function resumen(el, ctx) {
         if (vn) ds.push({ label: 'Nota de calidad', data: ks.map(k => mn.get(k)?.nota ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y' });
         if (vs) ds.push({ label: 'NPS', data: ks.map(k => mq.get(k)?.nps ?? null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y' },
             { label: 'FRC', data: ks.map(k => mq.get(k)?.frc ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], tension: .3, yAxisID: 'y2' });
+        if (vn) ds.push(...lineaMeta('nota', ctx.area, ks.length, { nombre: 'de nota', color: 'rgba(43,89,195,.7)', eje: 'y' }));
+        if (vs) ds.push(...lineaMeta('nps', ctx.area, ks.length, { nombre: 'de NPS', color: 'rgba(217,130,43,.8)', eje: 'y' }), ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC', color: 'rgba(14,138,138,.8)', eje: 'y2' }));
         grafica(document.getElementById('gCal'), {
             type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, g2)), datasets: ds },
             options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { suggestedMin: 40, suggestedMax: 100 }, y2: { position: 'right', ...ejePct({ min: 0.4 }), grid: { drawOnChartArea: false }, display: vs } },
@@ -142,8 +151,9 @@ export async function resumen(el, ctx) {
     }
     if (!vm && vp && prod.length) {
         const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(prod, ctx.gran, Agg.prod);
-        grafica(document.getElementById('gProd'), { type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [{ label: 'Llamadas por hora', data: ks.map(k => m.get(k)?.lph ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3 }] },
-            options: { spanGaps: true, plugins: { legend: { display: false }, tooltip: { callbacks: { label: tipLabel(v => fDec(v, 2)) } } } } });
+        const mLph = lineaMeta('lph', ctx.area, ks.length, { nombre: 'de llamadas por hora', fmt: v => fDec(v, 1) });
+        grafica(document.getElementById('gProd'), { type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [{ label: 'Llamadas por hora', data: ks.map(k => m.get(k)?.lph ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3 }, ...mLph] },
+            options: { spanGaps: true, plugins: { legend: { display: mLph.length > 0 }, tooltip: { callbacks: { label: tipLabel(v => fDec(v, 2)) } } } } });
     }
     if (multiArea) {
         const filas = areasVisibles().map(a => {
@@ -169,10 +179,14 @@ export async function resumen(el, ctx) {
 export async function llamadas(el, ctx) {
     if (!hayParticiones('colas')) { el.innerHTML = sinDatos('llamadas'); return; }
     const [a0, a1] = periodoAnterior(ctx.desde, ctx.hasta), o = { area: ctx.area, emp: '*' };
-    const [rows, prev, r20, r20p] = await Promise.all([Datos.filas('colas', ctx.desde, ctx.hasta, o), Datos.filas('colas', a0, a1, o), Datos.filas('c20', ctx.desde, ctx.hasta, o), Datos.filas('c20', a0, a1, o)]);
+    const [rows, prev, r20, r20p, rh20] = await Promise.all([Datos.filas('colas', ctx.desde, ctx.hasta, o), Datos.filas('colas', a0, a1, o), Datos.filas('c20', ctx.desde, ctx.hasta, o), Datos.filas('c20', a0, a1, o),
+        verNS('20') && hayParticiones('h20') ? Datos.filas('h20', ctx.desde, ctx.hasta, o) : []]);
     if (!ctx.vigente()) return;
     if (!rows.length) { el.innerHTML = sinPeriodo(); return; }
     const C = Agg.colas(rows), CA = Agg.colas(prev), C2 = Agg.c20(r20), C2A = Agg.c20(r20p), ar = ctx.area;
+    // Servicio a 20 s por hora: solo si la «Base Metrica por Hora 20s» trae datos de estas fechas
+    const ver15 = verNS('15'), hay20 = verNS('20') && rh20.length > 0, hmBotones = ver15 && hay20;
+    const falta20 = verNS('20') && !hay20 ? `<p class="legend-note" style="margin:10px 0 0">Por hora todavía no hay servicio a 20 s: la «Base Metrica por Hora 20s» ${hayParticiones('h20') ? 'no trae estas fechas' : 'está vacía'}. Saca de Neotel el mismo reporte por hora que el de 15 s, con el nivel de servicio en 20 s, pégalo en ese archivo y sincroniza.</p>` : '';
     el.innerHTML = `
         <div class="grid k4">
             ${kpi({ lbl: 'Entrantes', icon: 'fa-phone', valor: C.tot, anterior: CA.tot || null })}
@@ -186,8 +200,9 @@ export async function llamadas(el, ctx) {
         </div>
         ${card('Nivel de servicio', `% de atención, servicio y abandono por ${ctx.gran === 'dia' ? 'día' : ctx.gran}; las cantidades están en «Detalle por periodo»`, canvas('gTend', 'lg'))}
         <div class="grid c2">
-            ${card('Perfil por hora', verNS('15') ? 'Llamadas promedio por día en cada hora y su nivel de servicio a 15 s' : 'Llamadas promedio por día en cada hora. Por hora solo hay servicio a 15 s (la base por hora de 20 s viene vacía)', canvas('gHora'))}
-            ${card('Servicio por día de la semana y hora', '% de servicio a 15 s (por hora no hay datos de 20 s); al pasar el cursor, llamadas promedio', '<div id="hm" style="overflow:auto"></div>')}
+            ${card('Perfil por hora', `Llamadas promedio por día en cada hora y su nivel de servicio${ver15 && hay20 ? ' a 15 y 20 s' : ver15 ? ' a 15 s' : hay20 ? ' a 20 s' : ''}`, canvas('gHora') + falta20)}
+            ${card('Servicio por día de la semana y hora', `% de servicio${hmBotones ? '' : ver15 ? ' a 15 s' : hay20 ? ' a 20 s' : ' a 15 s'}; al pasar el cursor, llamadas promedio`, '<div id="hm" style="overflow:auto"></div>' + falta20,
+                hmBotones ? '<div class="seg" id="hmNS"><button class="on" data-v="15">15 s</button><button data-v="20">20 s</button></div>' : '')}
         </div>
         ${card('Detalle por periodo', '', '<div id="tPer"></div>')}
         ${ctx.area === '*' && areasVisibles().length > 1 ? card('Detalle por área', '', '<div id="tArea"></div>') : ''}`;
@@ -198,25 +213,34 @@ export async function llamadas(el, ctx) {
     const nDias = new Set(rows.map(r => r.fecha)).size || 1;
     const horas = [...new Set(rows.map(r => r.hora))].sort((a, b) => a - b);
     const mh = new Map([...agrupar(rows, r => r.hora)].map(([h, v]) => [h, Agg.colas(v)]));
+    const mh20 = new Map([...agrupar(rh20, r => r.hora)].map(([h, v]) => [h, Agg.h20(v)]));
     grafica(document.getElementById('gHora'), {
         type: 'bar',
         data: { labels: horas.map(h => `${h}:00`), datasets: [
             { label: 'Llamadas por día', data: horas.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(37,99,235,.75)', order: 2 },
-            ...(verNS('15') ? [{ type: 'line', label: '% Servicio (15 s)', data: horas.map(h => mh.get(h).servicio), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, order: 1 }] : [])
+            ...(ver15 ? [{ type: 'line', label: '% Servicio (15 s)', data: horas.map(h => mh.get(h).servicio), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, order: 1 }] : []),
+            ...(hay20 ? [{ type: 'line', label: '% Servicio (20 s)', data: horas.map(h => mh20.get(h)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [4, 3], yAxisID: 'y2', tension: .3, order: 1 }] : []),
+            ...metasServicio(horas.length, ar, 'y2')
         ] },
         options: { interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true }, y2: { position: 'right', ...ejePct(), grid: { drawOnChartArea: false } } },
             plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label}: ${fPct(c.parsed.y)}` : `${c.dataset.label}: ${fDec(c.parsed.y, 1)}` } } } }
     });
     // Mapa de calor día × hora
-    const hmap = agrupar(rows, r => `${diaSemana(r.fecha)}|${r.hora}`);
+    const hmap = agrupar(rows, r => `${diaSemana(r.fecha)}|${r.hora}`), hmap20 = agrupar(rh20, r => `${diaSemana(r.fecha)}|${r.hora}`);
     const diasCon = (d) => new Set(rows.filter(r => diaSemana(r.fecha) === d).map(r => r.fecha)).size || 1;
     const dias = [0, 1, 2, 3, 4, 5, 6].filter(d => rows.some(r => diaSemana(r.fecha) === d));
-    document.getElementById('hm').innerHTML = `<table class="tbl" style="min-width:100%"><thead><tr><th>Día</th>${horas.map(h => `<th class="c">${h}</th>`).join('')}</tr></thead><tbody>
+    const pintarHM = (ns) => {
+        document.getElementById('hm').innerHTML = `<table class="tbl" style="min-width:100%"><thead><tr><th>Día</th>${horas.map(h => `<th class="c">${h}</th>`).join('')}</tr></thead><tbody>
         ${dias.map(d => `<tr><td class="name">${DIAS_L[d]}</td>${horas.map(h => {
             const v = hmap.get(`${d}|${h}`); if (!v) return '<td class="hm na">—</td>';
-            const a = Agg.colas(v), est = estado('servicio', a.servicio, ar) || 'na';
-            return `<td class="hm ${est}" title="${esc(`${DIAS_L[d]} ${h}:00 · ${fDec(a.tot / diasCon(d), 1)} llamadas por día · ${fInt(a.aband)} abandonadas en total`)}">${a.tot ? Math.round(a.servicio * 100) : '—'}</td>`;
+            const a = Agg.colas(v), v20 = ns === '20' ? Agg.h20(hmap20.get(`${d}|${h}`) || []) : null;
+            const sv = ns === '20' ? v20.servicio20 : a.servicio, est = estado(ns === '20' ? 'servicio20' : 'servicio', sv, ar) || 'na';
+            return `<td class="hm ${est}" title="${esc(`${DIAS_L[d]} ${h}:00 · servicio ${ns} s · ${fDec(a.tot / diasCon(d), 1)} llamadas por día · ${fInt(a.aband)} abandonadas en total`)}">${ok(sv) ? Math.round(sv * 100) : '—'}</td>`;
         }).join('')}</tr>`).join('')}</tbody></table>`;
+    };
+    pintarHM(!ver15 && hay20 ? '20' : '15');
+    const seg = document.getElementById('hmNS');
+    if (seg) seg.querySelectorAll('button').forEach(b => b.onclick = () => { seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pintarHM(b.dataset.v); });
     // Tabla por periodo
     const filasP = ks.filter(k => m.has(k)).map(k => ({ k, periodo: detallePeriodo(k, ctx.gran), ...m.get(k), servicio20: m20.get(k)?.servicio20 ?? null }));
     const colsP = [
@@ -276,7 +300,9 @@ export async function productividad(el, ctx) {
     grafica(document.getElementById('gTend'), {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
             { label: 'Llamadas por hora', data: ks.map(k => m.get(k)?.lph ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3, yAxisID: 'y' },
-            { label: 'TMO (min)', data: ks.map(k => ok(m.get(k)?.tmo) ? m.get(k).tmo / 60 : null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y2' }
+            { label: 'TMO (min)', data: ks.map(k => ok(m.get(k)?.tmo) ? m.get(k).tmo / 60 : null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y2' },
+            ...lineaMeta('lph', ar, ks.length, { nombre: 'de llamadas por hora', color: 'rgba(43,89,195,.75)', eje: 'y', fmt: v => fDec(v, 1) }),
+            ...lineaMeta('tmo', ar, ks.length, { nombre: 'de TMO', color: 'rgba(217,130,43,.85)', eje: 'y2', conv: v => v / 60 })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: 'Llamadas por hora' } }, y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'TMO (min)' } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y2' ? `TMO: ${fMS(c.parsed.y * 60)}` : `Llamadas por hora: ${fDec(c.parsed.y, 2)}` } } } }
@@ -429,7 +455,9 @@ export async function nps(el, ctx) {
     grafica(document.getElementById('gNps'), {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
             { label: 'NPS', data: ks.map(k => m.get(k)?.nps ?? null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y' },
-            { label: 'FRC', data: ks.map(k => m.get(k)?.frc ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, tension: .3, yAxisID: 'y2' }
+            { label: 'FRC', data: ks.map(k => m.get(k)?.frc ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, tension: .3, yAxisID: 'y2' },
+            ...lineaMeta('nps', ar, ks.length, { nombre: 'de NPS', color: 'rgba(217,130,43,.8)', eje: 'y' }),
+            ...lineaMeta('frc', ar, ks.length, { nombre: 'de FRC', color: 'rgba(14,138,138,.8)', eje: 'y2' })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { suggestedMin: 30, suggestedMax: 90, title: { display: true, text: 'NPS' } }, y2: { position: 'right', ...ejePct({ min: 0.4 }), grid: { drawOnChartArea: false } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => c.dataset.label === 'FRC' ? `FRC: ${fPct(c.parsed.y)}` : `NPS: ${fNps(c.parsed.y)}` } } } }
@@ -678,7 +706,8 @@ export async function tipificaciones(el, ctx) {
         grafica(document.getElementById('gTip'), {
             type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
                 { type: 'bar', label: 'Reclamos', data: serie.map(x => x.recl), backgroundColor: COLOR.rojo, yAxisID: 'y2', order: 2 },
-                { type: 'line', label: '% Tipificadas', data: serie.map(x => x.p), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y', order: 1 }
+                { type: 'line', label: '% Tipificadas', data: serie.map(x => x.p), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y', order: 1 },
+                ...lineaMeta('tipificacion', ctx.area, ks.length, { nombre: 'de tipificadas', color: 'rgba(43,89,195,.75)', eje: 'y' })
             ] },
             options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct(), y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } },
                 plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y' ? `% Tipificadas: ${fPct(c.parsed.y)}` : `Reclamos: ${fInt(c.parsed.y)}` } } } }
@@ -741,7 +770,9 @@ export async function recontactos(el, ctx) {
     grafica(document.getElementById('gRec'), {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
             { label: 'FRC real', data: ks.map(k => m.get(k)?.frcReal ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3 },
-            { label: 'FRC encuesta', data: ks.map(k => me.get(k)?.frc ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, tension: .3 }
+            { label: 'FRC encuesta', data: ks.map(k => me.get(k)?.frc ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, tension: .3 },
+            ...lineaMeta('frcReal', ctx.area, ks.length, { nombre: 'de FRC real', color: 'rgba(43,89,195,.75)' }),
+            ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC encuesta', color: 'rgba(18,128,92,.8)' })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct({ min: .4 }) },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: tipLabel(v => fPct(v)) } } } }
@@ -875,10 +906,14 @@ export async function detalle(el, ctx) {
     // Una llamada puede tener varios tramos (sonó con un asesor y la tomó otro): se cuentan llamadas únicas
     const at = rows.filter(r => r.dir !== 1 && r.sub === 0), unicas = (fn) => new Set(rows.filter(fn).map(r => r.id)).size;
     const nSal = rows.filter(r => r.dir === 1).length, nSalC = rows.filter(r => r.dir === 1 && r.sub === 0).length;
+    // Entrantes contadas igual que el reporte de colas de Neotel (el del Resumen y Llamadas y servicio): solo las que entran por una cola;
+    // cada asesor que atiende cuenta como una atendida (una transferida cuenta dos veces) y se suman las que nadie atendió
+    const enCola = rows.filter(r => r.dir !== 1 && r.cola > 0), atNeo = enCola.filter(r => r.sub === 0);
+    const idsAt = new Set(atNeo.map(r => r.id)), sinAt = new Set(enCola.filter(r => !idsAt.has(r.id)).map(r => r.id)).size;
     el.innerHTML = `
         ${recorte ? notaCruces(`El detalle se muestra para un máximo de 31 días: del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}.`) : ''}
         <div class="grid k4">
-            ${kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: unicas(r => r.dir !== 1), nota: `${fInt(unicas(r => r.dir !== 1 && r.sub === 0))} atendidas · ${fInt(rows.filter(r => r.dir !== 1 && r.sub === 1).length)} ringing` })}
+            ${kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: atNeo.length + sinAt, nota: `${fInt(atNeo.length)} atendidas · ${fInt(rows.filter(r => r.dir !== 1 && r.sub === 1).length)} ringing · ${fInt(unicas(r => r.dir !== 1))} llamadas distintas` })}
             ${kpi({ lbl: 'Llamadas salientes', icon: 'fa-phone-volume', valor: nSal, nota: `${fInt(nSalC)} conectadas` })}
             ${kpi({ lbl: 'Con tipificación', icon: 'fa-tags', valor: at.filter(r => r.mot >= 0 && !esSistema(r.mot)).length, nota: `${fInt(at.filter(r => r.recl).length)} reclamos` })}
             ${kpi({ lbl: 'Con encuesta', icon: 'fa-face-smile', valor: unicas(r => r.p1 || r.p2), nota: `${fInt(unicas(r => r.p1 && r.p1 < 7))} detractores` })}

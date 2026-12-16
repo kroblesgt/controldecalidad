@@ -314,19 +314,19 @@ export const FUENTES = [
     { id: 'prod', nombre: 'Productividad', archivo: 'Base Productividad 2026.xlsx', prueba: n => /productividad/.test(n), desc: 'Login, estados, llamadas y TMO por asesor.' },
     { id: 'logs', nombre: 'Logs de estados', archivo: 'Base Logs 2026.xlsx', prueba: n => /\blogs?\b/.test(n), desc: 'Conexión y estados de cada asesor; con el horario da la adherencia.' },
     { id: 'colas', nombre: 'Métrica por hora 15 s', archivo: 'Base Metrica por Hora 15s 2026.xlsx', prueba: n => /por hora 15|colas por horario/.test(n), desc: 'Entrantes, atendidas, servicio y abandono por cola y hora.' },
-    { id: 'c20', nombre: 'Métrica 20 s', archivo: 'Base Metrica 20s 2026.xlsx', prueba: n => /metricas? 20 ?s/.test(n) && !/hora/.test(n), desc: 'Nivel de servicio a 20 s por cola y día.' }
+    { id: 'c20', nombre: 'Métrica 20 s', archivo: 'Base Metrica 20s 2026.xlsx', prueba: n => /metricas? 20 ?s/.test(n) && !/hora/.test(n), desc: 'Nivel de servicio a 20 s por cola y día.' },
+    { id: 'h20', nombre: 'Métrica por hora 20 s', archivo: 'Base Metrica por Hora 20s 2026.xlsx', prueba: n => /por hora 20 ?s/.test(n), desc: 'Servicio a 20 s por cola y hora: el mismo reporte de Neotel que el de 15 s, sacado con el nivel de servicio en 20 s. Mientras esté vacía, por hora solo se ve el de 15 s.' }
 ];
 /** Archivos que se reconocen pero no hacen falta. */
 export const IGNORADAS = [
-    { prueba: n => /metricas? 15 ?s/.test(n) && !/hora/.test(n), motivo: 'El detalle por hora de 15 s ya trae lo mismo.' },
-    { prueba: n => /por hora 20 ?s/.test(n), motivo: 'Por ahora no se usa (el servicio a 20 s se toma por día).' }
+    { prueba: n => /metricas? 15 ?s/.test(n) && !/hora/.test(n), motivo: 'El detalle por hora de 15 s ya trae lo mismo.' }
 ];
 export const identificar = (nombreArchivo) => {
     const n = norm(nombreArchivo).replace(/\.xlsx?$/, '');
     return FUENTES.find(f => f.prueba(n))?.id || null;
 };
 /** Orden de lectura: el maestro primero; las bases por llamada antes de Llamadas, que las cruza. */
-export const ORDEN = ['horario', 'prod', 'logs', 'colas', 'c20', 'tipif', 'nps', 'notas', 'llamadas'];
+export const ORDEN = ['horario', 'prod', 'logs', 'colas', 'c20', 'h20', 'tipif', 'nps', 'notas', 'llamadas'];
 
 const progreso = (op, txt) => async (pct) => { if (op?.onProgress) await op.onProgress(pct, txt); };
 
@@ -361,6 +361,16 @@ export async function leerColas(file, op = {}) {
         datos.set(k, v);
     }, { onProgress: progreso(op, 'Leyendo llamadas por hora') });
     return { fuente: 'colas', datos, colas: [...colas], filas };
+}
+
+/** Métrica por hora a 20 s: mismo formato que la de 15 s. Si el archivo todavía está vacío, no hay error: queda sin datos. */
+export async function leerColas20(file, op = {}) {
+    const libro = await XlsxStream.open(file);
+    const hoja = hojaCon(libro, ['Base CC Hora'], n => /base/i.test(n)) || libro.sheetNames[0];
+    let H = []; if (hoja) await libro.rows(hoja, (r) => { H = r.map(norm); return false; });
+    if (!hoja || columna(H, 'Llamadas Atendidas (Operador < Nivel de Servicio)') === -1) return { fuente: 'h20', datos: new Map(), colas: [], filas: 0, vacia: true };
+    if (!hojaCon(libro, ['Base CC Hora'], n => /base/i.test(n))) throw new Error('La hoja de la métrica por hora de 20 s debe llamarse «Base», como la de 15 s.');
+    return { ...(await leerColas(file, op)), fuente: 'h20' };
 }
 
 /** Métricas 20S: hoja "BD". Clave fecha|área → [tot, at, ns20, abN] */
@@ -865,7 +875,7 @@ export function cruzar(lect, snaps = [], areaAsesor = () => 'otras') {
     return out;
 }
 
-export const LECTORES = { colas: leerColas, c20: leer20s, prod: leerProd, notas: leerNotas, nps: leerNps, horario: leerHorario, logs: leerLogs, tipif: leerTipif, llamadas: leerLlamadas };
+export const LECTORES = { colas: leerColas, c20: leer20s, h20: leerColas20, prod: leerProd, notas: leerNotas, nps: leerNps, horario: leerHorario, logs: leerLogs, tipif: leerTipif, llamadas: leerLlamadas };
 
 /**
  * Qué tan confiable es el área que trae cada fuente para un asesor:
@@ -889,6 +899,7 @@ export const prioridadOrigen = (fuente, a) => {
 export const COLUMNAS = {
     colas: ['dia', 'hora', 'tot', 'at', 'ns', 'abR', 'abC', 'abN', 'conv', 'espera'],
     c20: ['dia', 'tot', 'at', 'ns', 'abN'],
+    h20: ['dia', 'hora', 'tot', 'at', 'ns'],
     prod: ['a', 'dia', ...PROD_CAMPOS.map(c => c[0])],
     notas: ['a', 'dia', 'suma', 'n'],
     nps: ['a', 'dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
@@ -977,6 +988,8 @@ export function registrosDe(lectura, catalogo, alias = {}) {
     const out = {};
     if (lectura.fuente === 'colas') {
         out.colas = [...lectura.datos].map(([k, v]) => { const [f, h, area] = k.split('|'); return { f, area, fila: [Number(h), ...v] }; });
+    } else if (lectura.fuente === 'h20') {
+        out.h20 = [...lectura.datos].map(([k, v]) => { const [f, h, area] = k.split('|'); return { f, area, fila: [Number(h), v[0], v[1], v[2]] }; });
     } else if (lectura.fuente === 'c20') {
         out.c20 = [...lectura.datos].map(([k, v]) => { const [f, area] = k.split('|'); return { f, area, fila: v }; });
     } else if (lectura.fuente === 'prod') {

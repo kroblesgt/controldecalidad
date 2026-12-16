@@ -94,6 +94,10 @@ service cloud.firestore {
       allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
       allow write: if sincroniza();
     }
+    match /h20/{id} {
+      allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
+      allow write: if sincroniza();
+    }
     // Cruces por área: motivos (suman a todas las empresas) y detalle de cada llamada (incluye teléfonos de clientes)
     match /tipa/{id} {
       allow read: if (puede('tipif') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
