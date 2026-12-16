@@ -168,7 +168,7 @@ export async function custom(el, ctx) {
         if (!nombre) { toast('Escribe un nombre para la vista.', 'warn'); return false; }
         const f = S.filtros;
         const data = { nombre, config: { ...CFG }, compartida: m.querySelector('#vc').checked, actualizado: new Date().toISOString(),
-            filtros: m.querySelector('#vp').checked ? { preset: f.preset, desde: f.desde, hasta: f.hasta, gran: f.gran, area: f.area, emp: f.emp } : null };
+            filtros: m.querySelector('#vp').checked ? { modo: f.modo, dia: f.dia, semana: f.semana, mes: f.mes, anio: f.anio, desde: f.desde, hasta: f.hasta, area: f.area, emp: f.emp } : null };
         try {
             if (actualizar) { await updateDoc(doc(db, 'vistas', VISTA.id), data); VISTA = { ...VISTA, ...data }; }
             else { const r = await addDoc(collection(db, 'vistas'), { ...data, uid: S.user.uid, autor: S.perfil?.nombre || '', creado: data.actualizado }); VISTA = { id: r.id, ...data, uid: S.user.uid, autor: S.perfil?.nombre || '' }; }
