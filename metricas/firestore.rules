@@ -27,15 +27,19 @@ service cloud.firestore {
     function todasEmpresas() { return me().rol == 'admin' || '*' in misEmpresas(); }
     function bootstrap() { return /databases/$(database)/documents/config/bootstrap; }
 
-    // Perfiles: cada quien lee el suyo; el administrador gestiona todos.
+    // Perfiles: cada quien lee el suyo; el administrador gestiona todos. Un rol con «Usuarios y roles» también,
+    // pero no puede crear, cambiar ni borrar administradores.
     // Excepción única: la primera cuenta (configuración inicial) se registra como administrador.
+    function gestionaUsuarios() { return activo() && puede('usuarios'); }
     match /usuarios/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || esAdmin();
+      allow read: if (signedIn() && request.auth.uid == uid) || esAdmin() || gestionaUsuarios();
       allow create: if esAdmin()
+        || (gestionaUsuarios() && request.resource.data.rol != 'admin')
         || (signedIn() && request.auth.uid == uid && !exists(bootstrap())
             && request.resource.data.rol == 'admin' && request.resource.data.activo == true
             && getAfter(bootstrap()).data.uid == uid);
-      allow update, delete: if esAdmin();
+      allow update: if esAdmin() || (gestionaUsuarios() && resource.data.rol != 'admin' && request.resource.data.rol != 'admin');
+      allow delete: if esAdmin() || (gestionaUsuarios() && resource.data.rol != 'admin');
     }
 
     // Vistas del análisis personalizado: cada quien las suyas; las compartidas las leen todos
@@ -48,7 +52,7 @@ service cloud.firestore {
 
     match /roles/{id} {
       allow read: if signedIn();
-      allow write: if esAdmin();
+      allow write: if esAdmin() || gestionaUsuarios();
     }
 
     match /config/bootstrap {
@@ -57,9 +61,12 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.rol == 'admin';
       allow update, delete: if false;
     }
+    // Configuración general: el administrador todo; «Metas» solo las metas; «Asesores» solo los vínculos de nombres
     match /config/general {
       allow read: if activo();
-      allow write: if esAdmin();
+      allow write: if esAdmin()
+        || (puede('metas') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['metas', 'metasArea']))
+        || (puede('asesores') && sincroniza() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alias']));
     }
     match /config/manifest {
       allow read: if activo();
@@ -105,7 +112,7 @@ service cloud.firestore {
     }
     // Cruces por área: motivos (suman a todas las empresas) y detalle de cada llamada (incluye teléfonos de clientes)
     match /tipa/{id} {
-      allow read: if (puede('tipif') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
+      allow read: if (puede('tipif') || puede('recontactos') || puede('desempeno')) && todasEmpresas() && areaOk(resource.data.area);
       allow write: if sincroniza();
     }
     match /det/{id} {
@@ -127,7 +134,7 @@ service cloud.firestore {
       allow write: if sincroniza();
     }
     match /llam/{id} {
-      allow read: if (puede('tipif') || puede('desempeno') || puede('productividad')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow read: if (puede('tipif') || puede('recontactos') || puede('llamAgente') || puede('desempeno') || puede('productividad')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
       allow write: if sincroniza();
     }
     match /adh/{id} {

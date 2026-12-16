@@ -208,38 +208,46 @@ export function rangoFiltro(f, tope) {
 // Catálogos y permisos
 // ---------------------------------------------------------------------
 export const MODULOS = [
-    { id: 'resumen', nombre: 'Resumen', icon: 'fa-chart-pie', grupo: 'Análisis' },
+    { id: 'resumen', nombre: 'Resumen', icon: 'fa-chart-pie', grupo: 'Análisis', permiso: 'resumen' },
     { id: 'llamadas', nombre: 'Llamadas y servicio', icon: 'fa-phone-volume', grupo: 'Análisis', permiso: 'metricas' },
     { id: 'productividad', nombre: 'Productividad', icon: 'fa-stopwatch', grupo: 'Análisis', permiso: 'productividad' },
     { id: 'calidad', nombre: 'Notas de calidad', icon: 'fa-star-half-stroke', grupo: 'Análisis', permiso: 'notas' },
     { id: 'nps', nombre: 'NPS y FRC', icon: 'fa-face-smile', grupo: 'Análisis', permiso: 'nps' },
     { id: 'desempeno', nombre: 'Desempeño por asesor', icon: 'fa-user-check', grupo: 'Análisis', permiso: 'desempeno' },
-    { id: 'llamadasAgente', nombre: 'Llamadas por agente', icon: 'fa-headset', grupo: 'Cruces', permiso: 'productividad' },
+    { id: 'llamadasAgente', nombre: 'Llamadas por agente', icon: 'fa-headset', grupo: 'Cruces', permiso: 'llamAgente' },
     { id: 'tipificaciones', nombre: 'Tipificaciones y reclamos', icon: 'fa-tags', grupo: 'Cruces', permiso: 'tipif' },
-    { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Cruces', permiso: 'tipif' },
+    { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Cruces', permiso: 'recontactos' },
     { id: 'adherencia', nombre: 'Adherencia al horario', icon: 'fa-user-clock', grupo: 'Cruces', permiso: 'adherencia' },
     { id: 'detalle', nombre: 'Detalle por llamada', icon: 'fa-magnifying-glass', grupo: 'Cruces', permiso: 'detalle' },
     { id: 'custom', nombre: 'Análisis personalizado', icon: 'fa-table-cells', grupo: 'Personalizado', permiso: 'custom' },
-    { id: 'fuentes', nombre: 'Fuentes de datos', icon: 'fa-file-excel', grupo: 'Administración', sync: true },
-    { id: 'asesores', nombre: 'Asesores', icon: 'fa-id-badge', grupo: 'Administración', admin: true },
-    { id: 'usuarios', nombre: 'Usuarios y roles', icon: 'fa-users-gear', grupo: 'Administración', admin: true },
-    { id: 'metas', nombre: 'Metas', icon: 'fa-bullseye', grupo: 'Administración', admin: true }
+    { id: 'fuentes', nombre: 'Fuentes de datos', icon: 'fa-file-excel', grupo: 'Administración', permiso: 'fuentes' },
+    { id: 'asesores', nombre: 'Asesores', icon: 'fa-id-badge', grupo: 'Administración', permiso: 'asesores' },
+    { id: 'usuarios', nombre: 'Usuarios y roles', icon: 'fa-users-gear', grupo: 'Administración', permiso: 'usuarios' },
+    { id: 'metas', nombre: 'Metas', icon: 'fa-bullseye', grupo: 'Administración', permiso: 'metas' }
 ];
+/** Un permiso por cada módulo del menú, en el mismo orden y con los mismos grupos. */
 export const PERMISOS = [
-    { id: 'metricas', nombre: 'Llamadas y servicio', hint: 'Datos por cola: entrantes, atendidas, servicio y abandono. Solo para roles que ven todas las empresas.' },
-    { id: 'productividad', nombre: 'Productividad' },
-    { id: 'notas', nombre: 'Notas de calidad' },
-    { id: 'nps', nombre: 'NPS y FRC' },
-    { id: 'desempeno', nombre: 'Desempeño por asesor' },
-    { id: 'tipif', nombre: 'Tipificaciones y recontactos', hint: 'Por asesor según su empresa; los motivos por cola solo para roles que ven todas las empresas.' },
-    { id: 'adherencia', nombre: 'Adherencia al horario' },
-    { id: 'detalle', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' },
-    { id: 'custom', nombre: 'Análisis personalizado', hint: 'Tabla dinámica con vistas guardadas; solo muestra datos de los módulos que el rol ya puede ver.' }
+    { id: 'resumen', grupo: 'Análisis', nombre: 'Resumen', hint: 'Tablero general; muestra las tarjetas de los módulos que el rol puede ver.' },
+    { id: 'metricas', grupo: 'Análisis', nombre: 'Llamadas y servicio', hint: 'Datos por cola: entrantes, atendidas, servicio y abandono. Solo para roles que ven todas las empresas.' },
+    { id: 'productividad', grupo: 'Análisis', nombre: 'Productividad' },
+    { id: 'notas', grupo: 'Análisis', nombre: 'Notas de calidad' },
+    { id: 'nps', grupo: 'Análisis', nombre: 'NPS y FRC' },
+    { id: 'desempeno', grupo: 'Análisis', nombre: 'Desempeño por asesor' },
+    { id: 'llamAgente', grupo: 'Cruces', nombre: 'Llamadas por agente', hint: 'Entrantes, ringing, dialing y salientes por asesor.' },
+    { id: 'tipif', grupo: 'Cruces', nombre: 'Tipificaciones y reclamos', hint: 'Por asesor según su empresa; los motivos por cola solo para roles que ven todas las empresas.' },
+    { id: 'recontactos', grupo: 'Cruces', nombre: 'Recontactos (FRC real)' },
+    { id: 'adherencia', grupo: 'Cruces', nombre: 'Adherencia al horario' },
+    { id: 'detalle', grupo: 'Cruces', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' },
+    { id: 'custom', grupo: 'Personalizado', nombre: 'Análisis personalizado', hint: 'Tabla dinámica con vistas guardadas; solo muestra datos de los módulos que el rol ya puede ver.' },
+    { id: 'fuentes', grupo: 'Administración', nombre: 'Fuentes de datos', hint: 'Sincronizar las bases de Excel.' },
+    { id: 'asesores', grupo: 'Administración', nombre: 'Asesores', hint: 'Catálogo de asesores (área, empresa, vínculos). Necesita también «Fuentes de datos».' },
+    { id: 'usuarios', grupo: 'Administración', nombre: 'Usuarios y roles', hint: 'Crear usuarios y editar roles. No puede crear ni cambiar administradores.' },
+    { id: 'metas', grupo: 'Administración', nombre: 'Metas', hint: 'Cambiar las metas de los indicadores.' }
 ];
 export const ROLES_BASE = {
-    gerencia: { nombre: 'Gerencia', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle', 'custom'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
-    team_leader: { nombre: 'Team Leader', modulos: ['metricas', 'productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'detalle', 'custom'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
-    pronto: { nombre: 'Pronto BPO', modulos: ['productividad', 'notas', 'nps', 'desempeno', 'tipif', 'adherencia', 'custom'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
+    gerencia: { nombre: 'Gerencia', modulos: ['resumen', 'metricas', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'detalle', 'custom'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
+    team_leader: { nombre: 'Team Leader', modulos: ['resumen', 'metricas', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'detalle', 'custom'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
+    pronto: { nombre: 'Pronto BPO', modulos: ['resumen', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'custom'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
 };
 export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : AREAS_BASE);
 export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);
@@ -248,7 +256,7 @@ export const esAdmin = () => S.perfil?.rol === 'admin';
 /** Nivel de servicio que se muestra: 15 s, 20 s o ambos (filtro de arriba). */
 export const verNS = (x) => { const v = S.filtros?.ns || 'ambos'; return v === 'ambos' || v === x; };
 export const puede = (m) => esAdmin() || !!S.rol?.modulos?.includes(m);
-export const puedeSincronizar = () => esAdmin() || !!S.rol?.sincronizar;
+export const puedeSincronizar = () => esAdmin() || !!S.rol?.sincronizar || !!S.rol?.modulos?.includes('fuentes');
 export const puedeExportar = () => esAdmin() || !!S.rol?.exportar;
 const lista = (v) => Array.isArray(v) ? v : [];
 /** Áreas y empresas que el usuario puede ver ('*' = todas). */
@@ -257,12 +265,15 @@ export const misEmpresas = () => esAdmin() ? ['*'] : (lista(S.perfil?.empresas).
 export const todasEmpresas = () => misEmpresas().includes('*');
 export const areasVisibles = () => { const m = misAreas(); return m.includes('*') ? areasConfig().map(a => a.id) : areasConfig().map(a => a.id).filter(a => m.includes(a)); };
 export const empresasVisibles = () => { const m = misEmpresas(); return m.includes('*') ? EMPRESAS.map(e => e.id) : EMPRESAS.map(e => e.id).filter(e => m.includes(e)); };
+/** Permisos nuevos (configuración versión 4); mientras el administrador no entra, valen los de antes. */
+const ANTES = { resumen: () => ['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(p => puede(p) && (p !== 'metricas' || todasEmpresas())), llamAgente: () => puede('productividad'), recontactos: () => puede('tipif') };
 export const puedeVerModulo = (mod) => {
-    if (mod.admin) return esAdmin();
-    if (mod.sync) return puedeSincronizar();
-    if (!mod.permiso) return ['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(p => puede(p) && (p !== 'metricas' || todasEmpresas()));
-    if (mod.permiso === 'metricas' || mod.permiso === 'detalle') return puede(mod.permiso) && todasEmpresas();
-    return puede(mod.permiso);
+    const p = mod.permiso;
+    if (p === 'fuentes') return puedeSincronizar();
+    if (p === 'asesores') return puede('asesores') && puedeSincronizar();
+    if (p === 'metricas' || p === 'detalle') return puede(p) && todasEmpresas();
+    if (ANTES[p] && (S.config?.version || 1) < 4 && !S.rol?.modulos?.includes(p)) return ANTES[p]();
+    return puede(p);
 };
 
 // ---------------------------------------------------------------------

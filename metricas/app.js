@@ -142,7 +142,7 @@ async function cargarSesion(user) {
             [c, m] = await Promise.all([getDoc(doc(db, 'config', 'general')), getDoc(doc(db, 'config', 'manifest'))]);
         }
         S.config = c.exists() ? c.data() : {};
-        if (S.perfil.rol === 'admin' && (S.config.version || 1) < 3) { try { await A.migrar(); S.config.version = 3; } catch (e) { console.warn('Migración', e); } }
+        if (S.perfil.rol === 'admin' && (S.config.version || 1) < 4) { try { await A.migrar(S.config.version || 1); S.config.version = 4; const rr = await getDoc(doc(db, 'roles', S.perfil.rol)).catch(() => null); if (rr?.exists?.()) S.rol = rr.data(); } catch (e) { console.warn('Migración', e); } }
         S.manifest = m.exists() ? m.data() : { parts: {}, fuentes: {} };
         S.filtros = filtrosIniciales();
         armarEstructura();

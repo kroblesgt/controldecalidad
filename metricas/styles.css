@@ -368,3 +368,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 
 .seg.paso button { padding: 0 12px; }
 .seg.paso button:disabled { opacity: .35; cursor: default; }
+
+/* Editor de roles: módulos agrupados como en el menú */
+.perm-g { font-size: calc(12px * var(--tx, 1)); font-weight: 700; color: var(--ink-3); margin: 10px 0 4px; }
+.perm-g:first-of-type { margin-top: 2px; }

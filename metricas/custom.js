@@ -54,7 +54,7 @@ const FUENTES = [
         ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['resp', 'Respuestas PRE1', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt], ['tasa', '% Respuesta', fPct]] },
     { id: 'npsa', lbl: 'NPS y FRC por cola', ds: 'npsa', agg: Agg.nps, req: () => (puede('nps') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area'], medidas: [
         ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt]] },
-    { id: 'llam', lbl: 'Llamadas por agente (entrantes, ringing, salientes, recontactos)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno') || puede('productividad'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'llam', lbl: 'Llamadas por agente (entrantes, ringing, salientes, recontactos)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno') || puede('productividad') || puede('llamAgente') || puede('recontactos'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['at', 'Atendidas', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['pTip', '% Tipificadas', fPct], ['recl', 'Reclamos', fInt], ['pRecl', '% Reclamos', fPct],
         ['perd', 'Ringing (sonó sin contestar)', fInt], ['pRing', '% Ringing', fPct], ['durProm', 'Duración promedio', fMS],
         ['salC', 'Salientes conectadas', fInt], ['salNC', 'Salientes no conectadas', fInt], ['pCont', '% Contactabilidad saliente', fPct], ['durSProm', 'Duración saliente', fMS]] },
