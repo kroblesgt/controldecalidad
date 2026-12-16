@@ -579,7 +579,7 @@ export function selectorColumnas(boton, clave, cols, presets, alCambiar) {
         const pintar = () => {
             pan.innerHTML = `<div class="colsel-h"><b>Columnas a mostrar</b><button class="btn ghost sm" data-x aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>
                 <div class="colsel-p">${presets.map(p => `<button class="btn sm" data-p="${p.id}">${esc(p.lbl)}</button>`).join('')}<button class="btn sm" data-p="*">Todas</button></div>
-                <p class="muted" style="font-size:12.5px;margin:0 0 6px">Ordenadas de las más usadas a las menos usadas.</p>
+                <p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:0 0 6px">Ordenadas de las más usadas a las menos usadas.</p>
                 <div class="colsel-l">${cols.slice(1).map(c => `<label class="check"><input type="checkbox" value="${c.k}" ${sel.includes(c.k) ? 'checked' : ''}> ${esc(c.lbl)}</label>`).join('')}</div>`;
             pan.querySelector('[data-x]').onclick = () => pan.remove();
             pan.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { sel = b.dataset.p === '*' ? todas.slice(1) : presets.find(p => p.id === b.dataset.p).ks.filter(k => todas.includes(k)); aplicar(); pintar(); });
@@ -628,20 +628,41 @@ export async function exportarExcel(nombre, hojas) {
 export const COLOR = { azul: '#2b59c3', azulSuave: 'rgba(43,89,195,.14)', verde: '#12805c', rojo: '#c2412d', naranja: '#d9822b', morado: '#6e4bbd', teal: '#0e8a8a', gris: '#94a3b8', ambar: '#c98a14', azulOsc: '#1a2b4c' };
 export const SERIE = ['#2b59c3', '#0e8a8a', '#d9822b', '#6e4bbd', '#12805c', '#c2417a', '#3a8fc9', '#b08a14', '#5b6b82'];
 const graficas = new Set();
+/**
+ * Tamaño de letra que elige cada persona (se guarda en este navegador). Agranda textos y números de la app y de las gráficas
+ * sin cambiar el acomodo, para quien usa el navegador con zoom reducido y quiere seguir viendo todo en pantalla.
+ */
+export const ESCALAS = [{ v: 1, lbl: 'Letra normal' }, { v: 1.2, lbl: 'Letra grande' }, { v: 1.4, lbl: 'Letra muy grande' }];
+export let escalaTexto = (() => { const v = Number(lsGet('metricas.letra', 1)); return ESCALAS.some(e => e.v === v) ? v : 1; })();
+/** Letra de los nombres en los ejes (asesores, motivos, días). */
+export const LETRA_EJE = { size: 14, weight: '500' };
+function fuentesGraficas() {
+    if (!window.Chart) return;
+    const t = (n) => Math.round(n * escalaTexto * 10) / 10;
+    Chart.defaults.font.size = t(14);
+    Chart.defaults.plugins.legend.labels.font = { size: t(14), weight: '600' };
+    Chart.defaults.plugins.legend.labels.padding = t(18);
+    Chart.defaults.plugins.legend.labels.boxWidth = t(12);
+    Chart.defaults.plugins.legend.labels.boxHeight = t(12);
+    Chart.defaults.plugins.tooltip.titleFont = { size: t(14) };
+    Chart.defaults.plugins.tooltip.bodyFont = { size: t(14) };
+    Chart.defaults.layout = { padding: { top: t(18) } };
+    LETRA_EJE.size = t(14);
+}
+export function aplicarEscala(v) {
+    escalaTexto = ESCALAS.some(e => e.v === v) ? v : 1;
+    lsSet('metricas.letra', escalaTexto);
+    document.documentElement.style.setProperty('--tx', String(escalaTexto));
+    fuentesGraficas();
+}
+document.documentElement.style.setProperty('--tx', String(escalaTexto));
 if (window.Chart) {
     Chart.defaults.font.family = '"Barlow", "Segoe UI", system-ui, sans-serif';
-    Chart.defaults.font.size = 14;
-    Chart.defaults.plugins.legend.labels.font = { size: 14, weight: '600' };
-    Chart.defaults.plugins.legend.labels.padding = 18;
-    Chart.defaults.plugins.tooltip.titleFont = { size: 14 };
-    Chart.defaults.plugins.tooltip.bodyFont = { size: 14 };
+    fuentesGraficas();
     Chart.defaults.color = '#4b5a72';
-    Chart.defaults.plugins.legend.labels.boxWidth = 12;
-    Chart.defaults.plugins.legend.labels.boxHeight = 12;
     Chart.defaults.plugins.tooltip.backgroundColor = '#1a2b4c';
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.maintainAspectRatio = false;
-    Chart.defaults.layout = { padding: { top: 18 } };
     Chart.defaults.scale.grid.color = '#e9edf3';
     // Las líneas de meta ya dicen su valor en la leyenda: no se repiten en el recuadro al pasar el cursor
     Chart.defaults.plugins.tooltip.filter = (it) => !/^meta/i.test(it.dataset?.label || '');
@@ -668,7 +689,7 @@ if (window.Chart) {
                 // Texto oscuro sobre colores claros (amarillo, gris), blanco sobre los demás
                 const claro = (c) => { const h = String(c || '').replace('#', ''); if (h.length !== 6) return false; const [r, g, b] = [0, 2, 4].map(k => parseInt(h.slice(k, k + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 165; };
                 ctx.save();
-                const tam = n <= 10 ? 14 : n <= 20 ? 13 : 12;
+                const tam = (n <= 10 ? 14 : n <= 20 ? 13 : 12) * escalaTexto;
                 ctx.font = `700 ${tam + 1}px "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif`;
                 ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
                 m.data.forEach((el, j) => {
@@ -709,8 +730,6 @@ export function lineaMeta(k, area, n, op = {}) {
         borderColor: op.color || 'rgba(18,128,92,.75)', backgroundColor: 'transparent', borderDash: [7, 5], borderWidth: 2, pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0,
         fill: false, tension: 0, etiquetas: false, order: 0, ...(op.eje ? { yAxisID: op.eje } : {}) }];
 }
-/** Letra de los nombres en los ejes (asesores, motivos, días). */
-export const LETRA_EJE = { size: 14, weight: '500' };
 /** Nombre corto para las gráficas: primer nombre y primer apellido («Christian Vinicio Valdez Ramirez» → «Christian Valdez»,
  *  «Guillermo Wilder Estuardo Morales Armas» → «Guillermo Morales»). */
 export function nombreCorto(n) {
@@ -732,6 +751,10 @@ export function nombresCortos(lista) {
 }
 export function grafica(canvas, config) {
     if (!window.Chart || !canvas) return null;
+    // Letras fijadas en una gráfica (ejes y títulos de ejes): también siguen el tamaño de letra elegido
+    if (escalaTexto !== 1) for (const sc of Object.values(config.options?.scales || {})) {
+        for (const parte of [sc.ticks, sc.title]) if (parte?.font && parte.font !== LETRA_EJE && typeof parte.font.size === 'number') parte.font = { ...parte.font, size: parte.font.size * escalaTexto };
+    }
     const c = new Chart(canvas, config);
     graficas.add(c);
     return c;

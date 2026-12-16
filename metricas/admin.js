@@ -324,7 +324,7 @@ export async function fuentes(el) {
                     ${carpeta && permiso === 'granted' ? '<button class="btn primary" id="fSync"><i class="fas fa-rotate"></i> Sincronizar todo</button>' : ''}
                     <label class="btn ${carpeta ? 'ghost' : 'primary'}" title="Elegir todos los archivos solo esta vez"><i class="fas fa-upload"></i> Elegir archivos<input type="file" accept=".xlsx" multiple hidden id="fArchivos"></label>
                 </div></div>
-            <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#1d4ed8;font-size:13px;margin-bottom:6px"></div><div class="bar"><span></span></div></div>
+            <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#1d4ed8;font-size:calc(13px * var(--tx, 1));margin-bottom:6px"></div><div class="bar"><span></span></div></div>
             <div class="card-b" style="padding:0">${F.FUENTES.map(f => {
                 const i = info[f.id], a = encontrados?.archivos[f.id];
                 const nuevo = a && (!i?.modificado || a.lastModified > Date.parse(i.modificado) + 1000);
@@ -336,7 +336,7 @@ export async function fuentes(el) {
             }).join('')}</div>
         </div>
         ${ult ? `<div class="card"><div class="card-h"><div><h3>Cruce de las bases</h3><div class="sub">Última sincronización: ${esc(fHora(ult.fecha))}</div></div></div><div class="card-b">${resumenCruce(ult)}</div></div>` : ''}
-        <div class="card"><div class="card-b" style="font-size:13px;color:var(--text-2)">
+        <div class="card"><div class="card-b" style="font-size:calc(13px * var(--tx, 1));color:var(--text-2)">
             <b>Cómo funciona.</b> La app lee las bases en tu navegador, las cruza (por ID de llamada, código del asesor y teléfono) y sube a Firebase solo lo que cambió. Los demás usuarios no necesitan los archivos.
             La primera vez de cada sesión el navegador pide permiso para leer la carpeta; si eliges «Permitir en cada visita», ya no lo vuelve a pedir. Una sincronización completa tarda de 1 a 3 minutos.
             ${encontrados?.otros?.length ? `<div style="margin-top:8px">Archivos de la carpeta que no se usan: ${esc(encontrados.otros.join(', '))}.</div>` : ''}
@@ -440,7 +440,7 @@ export async function asesores(el) {
                 <button class="btn sm" id="bAct">Activar</button><button class="btn sm" id="bDes">Ocultar</button>
             </div>
             <div class="tbl-wrap" style="max-height:620px"><table class="tbl" id="atbl"></table></div>
-            <p class="muted" style="font-size:12px;margin:10px 0 0">«Ocultar» quita de los reportes a quien no atiende llamadas (team leaders, coordinadores, usuarios de prueba); si después lo vuelves a activar, sus datos regresan con la siguiente sincronización. Los nombres de Sento que no se pudieron unir con un código de Neotel aparecen como «Sin código»: usa «Vincular» para indicar quién es.</p>
+            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">«Ocultar» quita de los reportes a quien no atiende llamadas (team leaders, coordinadores, usuarios de prueba); si después lo vuelves a activar, sus datos regresan con la siguiente sincronización. Los nombres de Sento que no se pudieron unir con un código de Neotel aparecen como «Sin código»: usa «Vincular» para indicar quién es.</p>
         </div></div>`;
     const sel = new Set();
     const val = (a, k) => cambios.get(a.id)?.[k] ?? a[k];
@@ -496,7 +496,7 @@ export async function asesores(el) {
                 cuerpo: `<p style="margin-top:0">Se encontraron <b>${r.filas}</b> asesores con empresa.</p>
                     <ul style="margin:0 0 10px 18px;padding:0">${Object.entries(cuenta).map(([k, n]) => `<li>${esc(nombreEmpresa(k))}: <b>${n}</b></li>`).join('')}
                     ${r.fuera ? `<li class="muted">${r.fuera} códigos no están todavía en el catálogo (se ignoran)</li>` : ''}</ul>
-                    <p class="muted" style="margin:0;font-size:12.5px">Los cambios quedan marcados en la tabla; revisa y pulsa «Guardar cambios».</p>`,
+                    <p class="muted" style="margin:0;font-size:calc(12.5px * var(--tx, 1))">Los cambios quedan marcados en la tabla; revisa y pulsa «Guardar cambios».</p>`,
                 botones: [{ txt: 'Cancelar' }, { txt: 'Aplicar a la tabla', cls: 'primary', accion: () => {
                     r.mapa.forEach((v, id) => { const a = cat.find(x => x.id === id); if (a && (a.empresa || 'na') !== v.empresa) { const c = cambios.get(id) || {}; c.empresa = v.empresa; cambios.set(id, c); } });
                     marcar(); pintar();
@@ -731,7 +731,7 @@ export async function metas(el) {
             <td><input class="input sm" style="width:90px" data-m="${d.k}" data-a="" value="${esc(aTexto(d, g[d.k] ?? d.def))}"></td>
             ${AREAS.map(a => `<td><input class="input sm" style="width:90px" data-m="${d.k}" data-a="${a.id}" placeholder="—" value="${esc(aTexto(d, pa[a.id]?.[d.k]))}"></td>`).join('')}</tr>`).join('')}
         </tbody></table></div>
-        <p class="muted" style="font-size:12px;margin:12px 0 0">Semáforo: verde en meta; amarillo cerca (3 puntos en porcentajes, 5 en NPS o 5–10% en tiempos); rojo fuera de meta. La nota de calidad usa verde desde la meta y amarillo desde el segundo valor.</p></div></div>`;
+        <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:12px 0 0">Semáforo: verde en meta; amarillo cerca (3 puntos en porcentajes, 5 en NPS o 5–10% en tiempos); rojo fuera de meta. La nota de calidad usa verde desde la meta y amarillo desde el segundo valor.</p></div></div>`;
     $('#mg', el).onclick = async () => {
         const metasG = {}, metasA = {};
         for (const inp of el.querySelectorAll('[data-m]')) {

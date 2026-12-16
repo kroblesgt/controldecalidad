@@ -6,7 +6,7 @@ import { doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.1
 import {
     S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio, mensajeAuth,
     MODULOS, puedeVerModulo, esAdmin, puedeSincronizar, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
-    PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache
+    PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache, ESCALAS, escalaTexto, aplicarEscala
 } from './core.js';
 import * as P from './paginas.js';
 import * as A from './admin.js';
@@ -181,7 +181,9 @@ function armarEstructura() {
                 const mods = MODULOS.filter(m => m.grupo === g && puedeVerModulo(m));
                 return mods.length ? `<div class="sb-section">${esc(g)}</div><nav class="sb-nav">${mods.map(m => `<a class="sb-link" href="#/${m.id}" data-r="${m.id}"><i class="fas ${m.icon}"></i>${esc(m.nombre)}</a>`).join('')}</nav>` : '';
             }).join('')}
-            <div class="sb-foot"><div class="sb-user"><div class="avatar">${esc(iniciales(S.perfil.nombre))}</div>
+            <div class="sb-foot">
+                <div class="sb-letra"><span>Tamaño de letra</span><div class="seg" id="sbLetra">${ESCALAS.map((e, i) => `<button data-v="${e.v}" class="${e.v === escalaTexto ? 'on' : ''}" title="${e.lbl}" aria-label="${e.lbl}" style="font-size:${13 + i * 3}px">A</button>`).join('')}</div></div>
+                <div class="sb-user"><div class="avatar">${esc(iniciales(S.perfil.nombre))}</div>
                 <div class="who"><b>${esc(S.perfil.nombre)}</b><span>${esc(nombreRol)}</span></div>
                 <button class="btn ghost sm" id="cuenta" title="Mi cuenta"><i class="fas fa-ellipsis-vertical"></i></button></div></div>
         </aside>
@@ -195,6 +197,11 @@ function armarEstructura() {
             <main class="content"><div id="ayuda"></div><div id="contenido" class="content-in"></div></main>
         </div></div>`;
     $('#menu').onclick = () => $('#shell').classList.toggle('menu-open');
+    document.querySelectorAll('#sbLetra button').forEach(b => b.onclick = () => {
+        aplicarEscala(Number(b.dataset.v));
+        document.querySelectorAll('#sbLetra button').forEach(x => x.classList.toggle('on', x === b));
+        mostrar();   // vuelve a dibujar la página con el tamaño nuevo
+    });
     $('#sbFondo').onclick = () => $('#shell').classList.remove('menu-open');
     $('#fToggle').onclick = () => document.querySelector('.topbar').classList.toggle('filtros-abiertos');
     $('#cuenta').onclick = () => {

@@ -611,9 +611,9 @@ export async function ficha(a, nombre, ctx) {
         <div data-p="t1"><div class="toolbar"><select class="select sm" id="fxInd">${IND.filter(i => i.k !== 'llam').map(i => `<option value="${i.k}">${esc(i.lbl)}</option>`).join('')}</select><span class="muted">Comparado con el promedio del área</span></div>${canvas('fxG')}</div>
         <div data-p="t2" class="hidden"><div id="fxT"></div></div>
         <div data-p="t3" class="hidden"><div class="grid c2">
-            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:14px"><i class="fas fa-circle-check" style="color:#15803d"></i> En meta</h3>${fuertes.length ? `<ul style="margin:0;padding-left:18px">${fuertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Ningún indicador en meta en este periodo.</span>'}</div></div>
-            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:14px"><i class="fas fa-arrow-trend-up" style="color:#c62828"></i> Por mejorar</h3>${mejorar.length ? `<ul style="margin:0;padding-left:18px">${mejorar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Todos los indicadores evaluados están en meta.</span>'}</div></div>
-        </div><p class="muted" style="font-size:12px;margin-top:12px">Se evalúan solo los indicadores que tienen meta. El NPS y el FRC requieren al menos ${meta('minEncuestas')} respuestas.</p></div>`;
+            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-circle-check" style="color:#15803d"></i> En meta</h3>${fuertes.length ? `<ul style="margin:0;padding-left:18px">${fuertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Ningún indicador en meta en este periodo.</span>'}</div></div>
+            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-arrow-trend-up" style="color:#c62828"></i> Por mejorar</h3>${mejorar.length ? `<ul style="margin:0;padding-left:18px">${mejorar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Todos los indicadores evaluados están en meta.</span>'}</div></div>
+        </div><p class="muted" style="font-size:calc(12px * var(--tx, 1));margin-top:12px">Se evalúan solo los indicadores que tienen meta. El NPS y el FRC requieren al menos ${meta('minEncuestas')} respuestas.</p></div>`;
     let g = null;
     const dibujar = (k) => {
         const i = IND.find(x => x.k === k), s = SER[k];
@@ -660,7 +660,7 @@ const categoriaDe = (i) => i >= 0 ? motivoDe(i).split(' › ')[0] : 'Sin tipific
 const hm = (min) => ok(min) && min >= 0 ? `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}` : '—';
 const hms = (s) => ok(s) ? `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}` : '—';
 const fCorta = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
-const notaCruces = (txt) => `<p class="muted" style="font-size:12.5px;margin:4px 0 14px">${txt}</p>`;
+const notaCruces = (txt) => `<p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:4px 0 14px">${txt}</p>`;
 
 // =====================================================================
 // TIPIFICACIONES Y RECLAMOS
@@ -963,7 +963,7 @@ function fichaLlamada(f, rows) {
         titulo: `Llamada ${f.id}`, sub: `${fFecha(f.fecha)} · ${hms(f.t)} · ${COLA_TXT[f.cola] || 'Cola ' + f.cola}`, ancho: '900px',
         cuerpo: `<div class="kv">
             ${it('Teléfono', esc(f.ani || '—'))}${it('Asesor', esc(f.nombre || '—'))}${it('Estado', esc(SUB_TXT[f.sub] || '—'))}${it('Duración con el asesor', fMS(f.dur))}
-            ${it('Motivo', `<span style="font-size:13px">${esc(f.mot >= 0 ? f.motivo : 'Sin tipificar')}</span>`)}${it('Reclamo', f.recl ? 'Sí' : 'No')}
+            ${it('Motivo', `<span style="font-size:calc(13px * var(--tx, 1))">${esc(f.mot >= 0 ? f.motivo : 'Sin tipificar')}</span>`)}${it('Reclamo', f.recl ? 'Sí' : 'No')}
             ${it('NPS (PRE1)', f.p1 || '—')}${it('¿Se resolvió? (PRE2)', f.p2 === 1 ? 'Sí' : f.p2 === 2 ? 'No' : '—')}${it('Nota Sento', f.nota >= 0 ? f.nota : '—')}
             ${it('Volvió a llamar en 7 días', f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : 'Aún no se sabe')}</div>
             ${hist.length > 1 ? `<h4 style="margin:18px 0 8px">Llamadas de este número en el periodo (${hist.length})</h4>
