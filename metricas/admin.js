@@ -121,7 +121,7 @@ async function guardarPartes(dsLista, partes, meses, ui = () => {}, [p0, p1] = [
     await refrescarManifest();
     return { escritas: escribir.length, borradas: borrar.length };
 }
-const NOMBRE_DS = { prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC', npsa: 'NPS por cola', colas: 'Llamadas por hora', c20: 'Servicio 20 s', det: 'Detalle por llamada', llam: 'Llamadas por asesor', tipa: 'Tipificaciones', adh: 'Adherencia' };
+const NOMBRE_DS = { cal: 'Datos para la app de calidad', prod: 'Productividad', notas: 'Notas de calidad', nps: 'NPS y FRC', npsa: 'NPS por cola', colas: 'Llamadas por hora', c20: 'Servicio 20 s', det: 'Detalle por llamada', llam: 'Llamadas por asesor', tipa: 'Tipificaciones', adh: 'Adherencia' };
 /**
  * Vuelve a repartir los datos ya guardados de un conjunto por asesor (prod, notas, nps)
  * según el área, la empresa, la visibilidad y los vínculos actuales del catálogo. No necesita los Excel.
@@ -157,7 +157,29 @@ export async function reorganizar(dsLista, ui = () => {}, cat = null) {
     return { escritas, borradas };
 }
 /** Junta los datos de un lote de bases y las sube a Firebase. archivos: { idFuente: File }. ui(texto, porcentaje) */
-export async function sincronizarTodo(archivos, ui = () => {}) {
+/**
+ * Copia el archivo a memoria justo antes de leerlo. Si cambió después de elegir la carpeta (OneDrive lo estaba actualizando
+ * o está abierto en Excel), el navegador lo rechaza («NotReadableError»): se vuelve a pedir a la carpeta y se reintenta.
+ */
+async function copiaFresca(f, handle, nombre, ui, pct) {
+    const esperas = handle ? [0, 3000, 8000, 15000] : [0, 3000];
+    let ultimo = null;
+    for (const ms of esperas) {
+        if (ms) { ui(`«${f.name}» está ocupado; se vuelve a intentar en ${ms / 1000} s…`, pct); await new Promise(r => setTimeout(r, ms)); }
+        try {
+            const actual = handle ? await handle.getFile() : f;
+            const buf = await actual.arrayBuffer();
+            return new File([buf], actual.name, { lastModified: actual.lastModified });
+        } catch (e) { ultimo = e; if (e?.name === 'NotFoundError' || e?.name === 'NotAllowedError') break; }
+    }
+    const n = ultimo?.name, motivo = n === 'NotFoundError' ? 'ya no está en la carpeta (¿se movió o cambió de nombre?)'
+        : n === 'NotAllowedError' ? 'el navegador quitó el permiso de leer la carpeta; pulsa «Dar permiso» y vuelve a intentar'
+        : 'OneDrive lo estaba actualizando o está abierto en Excel. Espera a que OneDrive termine (o cierra el archivo) y vuelve a pulsar «Sincronizar todo»';
+    const err = new Error(`No se pudo leer «${f.name}» (${nombre}): ${motivo}. No se guardó ningún cambio.`);
+    err.name = 'LecturaArchivo'; throw err;
+}
+
+export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
     const t0 = Date.now();
     const alias = S.config?.alias || {};
     const ids = F.ORDEN.filter(id => archivos[id]);
@@ -165,11 +187,14 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
     // 1) Lectura (0-60 %), repartida según el tamaño de cada archivo
     const total = ids.reduce((s, id) => s + (archivos[id].size || 1), 0);
     let hecho = 0;
-    const lect = {};
+    const lect = {}, meta = {};
     for (const id of ids) {
-        const f = archivos[id], nombre = F.FUENTES.find(x => x.id === id).nombre;
-        const base = hecho / total * 60, peso = (f.size || 1) / total * 60;
+        const nombre = F.FUENTES.find(x => x.id === id).nombre;
+        const base = hecho / total * 60, peso = (archivos[id].size || 1) / total * 60;
         ui(`Leyendo ${nombre}…`, Math.round(base));
+        // La copia en memoria solo vive mientras se lee esta base
+        const f = await copiaFresca(archivos[id], handles[id], nombre, ui, Math.round(base));
+        meta[id] = { name: f.name, lastModified: f.lastModified, size: f.size };
         lect[id] = await F.LECTORES[id](f, { onProgress: async (pct) => { ui(`Leyendo ${nombre}… ${pct}%`, Math.round(base + pct / 100 * peso)); await pausa(); } },
             { tipif: lect.tipif, nps: lect.nps, notas: lect.notas });
         hecho += f.size || 1;
@@ -215,6 +240,16 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
     const cruces = F.cruzar({ llamadas: lect.llamadas, logs: lect.logs, tipif: lect.tipif }, snaps, (a) => cat.get(a)?.area || 'otras');
     if (lect.llamadas) { regs.det = cruces.det; regs.llam = cruces.llam; regs.tipa = cruces.tipa; }
     if (lect.logs && snaps.length) regs.adh = cruces.adh;
+    // Para la app de control de calidad (productividad, conexiones y llamadas gestionadas)
+    const cal = F.datosCalidad(lect, cat);
+    if (cal) regs.cal = cal;
+    if (lect.notas?.hojas?.length) {
+        let hojas = lect.notas.hojas, json = JSON.stringify(hojas);
+        // Un documento admite 1 MB: si no cabe, se quedan las hojas más pequeñas (la de «Resultados» siempre)
+        while (json.length > 900000 && hojas.length > 1) { const i = hojas.reduce((m, h, k) => h.n !== 'Resultados' && (m < 0 || h.filas.length > hojas[m].filas.length) ? k : m, -1); if (i < 0) break; hojas = hojas.filter((_, k) => k !== i); json = JSON.stringify(hojas); }
+        const fn = meta.notas;
+        await setDoc(doc(db, 'config', 'resultados'), { json, archivo: fn.name, modificado: new Date(fn.lastModified).toISOString(), actualizado: ahoraIso() });
+    }
     if (lect.tipif) await setDoc(doc(db, 'config', 'dic'), { motivos: lect.tipif.motivos, actualizado: ahoraIso() });
     // 5) Particiones y subida (66-97 %)
     const lista = Object.keys(regs);
@@ -226,7 +261,7 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
         let desde = null, hasta = null;
         for (const r of todos) { if (!desde || r.f < desde) desde = r.f; if (!hasta || r.f > hasta) hasta = r.f; }
         rango[ds] = [desde, hasta];
-        const filtrados = F.POR_ASESOR.has(ds) ? todos.filter(r => cat.get(r.a)?.activo !== false) : todos;
+        const filtrados = F.POR_ASESOR.has(ds) ? todos.filter(r => cat.get(r.a)?.activo !== false) : todos;   // «cal» lleva a todos (la app de calidad elige a los suyos)
         const partes = F.particionar(ds, filtrados, cat, r => F.areaDe(r.equipo || cat.get(r.a)?.origen || ''));
         const p0 = 66 + Math.round(i / lista.length * 31), p1 = 66 + Math.round((i + 1) / lista.length * 31);
         const r = await guardarPartes([ds], partes, new Set(partes.map(p => p.mes)), (t, pct) => ui(`${NOMBRE_DS[ds] || ds}: ${t}`, pct), [p0, p1]);
@@ -237,7 +272,7 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
     const DS_DE = { colas: ['colas'], c20: ['c20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
     const fuentes = {};
     for (const id of ids) {
-        const f = archivos[id], r = (DS_DE[id] || []).map(ds => rango[ds]).find(Boolean) || [null, null];
+        const f = meta[id] || archivos[id], r = (DS_DE[id] || []).map(ds => rango[ds]).find(Boolean) || [null, null];
         fuentes[id] = { archivo: f.name, modificado: f.lastModified ? new Date(f.lastModified).toISOString() : null, sincronizado: ahoraIso(),
             por: S.perfil?.nombre || S.user?.email || '', filas: lect[id].filas, desde: r[0], hasta: r[1] };
     }
@@ -254,15 +289,15 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
 const fsDir = () => typeof window.showDirectoryPicker === 'function';
 /** Archivos de Excel de la carpeta vinculada, reconocidos por nombre. Si hay dos para la misma base, el más reciente. */
 async function archivosDeCarpeta(h) {
-    const out = {}, otros = [];
+    const out = {}, handles = {}, otros = [];
     for await (const [nombre, e] of h.entries()) {
         if (e.kind !== 'file' || !/\.xlsx$/i.test(nombre) || nombre.startsWith('~$')) continue;
         const id = F.identificar(nombre);
         if (!id) { otros.push(nombre); continue; }
         const file = await e.getFile();
-        if (!out[id] || file.lastModified > out[id].lastModified) out[id] = file;
+        if (!out[id] || file.lastModified > out[id].lastModified) { out[id] = file; handles[id] = e; }
     }
-    return { archivos: out, otros };
+    return { archivos: out, handles, otros };
 }
 const deLista = (files) => {
     const out = {}, otros = [];
@@ -315,7 +350,7 @@ export async function fuentes(el) {
         el.querySelectorAll('button, input').forEach(b => b.disabled = true);
         try {
             const faltan = F.FUENTES.filter(f => !lote.archivos[f.id]).map(f => f.nombre);
-            const r = await sincronizarTodo(lote.archivos, ui);
+            const r = await sincronizarTodo(lote.archivos, ui, lote.handles || {});
             toast(`Listo: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
         } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
         ocupado = false; fuentes(el);

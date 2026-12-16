@@ -304,7 +304,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 6;
+export const VERSION_DATOS = 7;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
@@ -420,6 +420,35 @@ export const PROD_CAMPOS = [
     ['perdS', 'Llamadas Perdidas en Ringing (Saliente)', false, 'n']
 ];
 
+/**
+ * Datos para la app de control de calidad (conjunto «cal»): por asesor (código Neotel) y día, los mismos valores que esa app
+ * leía del reporte de productividad y del de llamadas y conexiones, para que ya no necesite sus propios archivos.
+ * [campo, encabezado de la base de Neotel, tipo] n = número, t = tiempo (s), p = porcentaje (0-100), s = segundos con decimales.
+ * Las columnas calculadas del reporte salen de estas: «Llamadas Conectadas» = entrantes, «TMO» = promedio de conversación entrante,
+ * «Login» = tiempo de login, «% Ocio» = porc. de tiempo ocioso ÷ 100, etc.
+ */
+export const CAL_PROD = [
+    ['llamE', 'Llamadas Conectadas (Entrante)', 'n'], ['llamS', 'Llamadas Conectadas (Saliente)', 'n'], ['noConS', 'Llamadas No Conectadas (Saliente)', 'n'],
+    ['perdE', 'Llamadas Perdidas en Ringing (Entrante)', 'n'], ['perdS', 'Llamadas Perdidas en Ringing (Saliente)', 'n'],
+    ['login', 'Tiempo de Login', 't'], ['ocio', 'Tiempo Ocioso', 't'], ['admin', 'Tiempo administrativo', 't'], ['almuerzo', 'Almuerzo', 't'], ['bano', 'Baño', 't'],
+    ['coaching', 'Coaching', 't'], ['descanso', 'Descanso', 't'], ['testear', 'Testear', 't'], ['rrss', 'Redes Sociales (Solo Chats Activos)', 't'],
+    ['rrss2', 'Redes Sociales (Chats Nuevos + Activos)', 't'], ['convE', 'Tiempo de Conversación (Entrante)', 't'], ['convS', 'Tiempo de Conversación (Saliente)', 't'],
+    ['marcado', 'Tiempo de Marcado', 't'], ['atenE', 'Tiempo de Atención (Entrante)', 't'], ['atenS', 'Tiempo de Atención (Saliente)', 't'],
+    ['preview', 'Tiempo de Preview CRM', 't'], ['postview', 'Tiempo de Postview CRM', 't'], ['otrosCrm', 'Tiempo Otros CRM', 't'],
+    ['holdE', 'Tiempo de Hold Entrante', 't'], ['holdS', 'Tiempo de Hold Saliente', 't'],
+    ['pOcio', 'Porc. Tiempo Ocioso', 'p'], ['pAdmin', 'Porc. AdministrativeTime', 'p'], ['pAlm', 'Porc. Almuerzo', 'p'], ['pBano', 'Porc. Baño', 'p'], ['pCoach', 'Porc. Coaching', 'p'],
+    ['avgConvE', 'Tiempo Prom. de Conversación (Entrante)', 's'], ['avgConvS', 'Tiempo Prom. de Conversación (Saliente)', 's'],
+    ['avgAtenE', 'Tiempo Prom. de Atención (Entrante)', 's'], ['avgAtenS', 'Tiempo Prom. de Atención (Saliente)', 's'], ['avgMarcado', 'Tiempo Prom. de Marcado', 's'],
+    ['avgPreview', 'Tiempo Prom. de Preview CRM', 's'], ['avgPostview', 'Tiempo Prom. de Postview CRM', 's'],
+    ['avgHoldE', 'Promedio de Tiempo de Hold Entrante', 's'], ['avgHoldS', 'Promedio de Tiempo de Hold Saliente', 's'],
+    ['avgRingS', 'Promedio de Ringing Saliente', 's'], ['avgDiscado', 'Promedio de Tiempo de Discado', 's']
+];
+/** hIni/hFin: primera y última hora con login (filas por hora). cI/cO: primer login y último logout; cA/cB: inicio del primer almuerzo
+ *  y del primer break (logs); cG: llamadas atendidas en la cola de Servicio Técnico y cU: hora en que terminó la última (segundos del día). */
+export const CAL_CAMPOS = [...CAL_PROD.map(c => c[0]), 'hIni', 'hFin', 'cI', 'cO', 'cA', 'cB', 'cG', 'cU'];
+/** Cola de la hoja «Base- llamadas» del reporte de ST (la que usaba la app de calidad para las llamadas gestionadas). */
+const COLA_CALIDAD = 5;
+
 /** Productividad: hoja "Base Productividad" (filas "Total" de cada día) y hoja "Datos" (área de cada asesor). */
 export async function leerProd(file, op = {}) {
     const libro = await XlsxStream.open(file);
@@ -443,6 +472,7 @@ export async function leerProd(file, op = {}) {
     }
     const datos = new Map(); let C = null, filas = 0;
     const ci = [], totales = new Map();
+    const cc = [], calT = new Map(), calH = new Map();   // para la app de calidad
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -451,6 +481,7 @@ export async function leerProd(file, op = {}) {
             if (C.fecha === -1) C.fecha = C.fecha2;
             exigir(horaria ? { Usuario: C.usuario, Fecha: C.fecha } : { 'Usuario #': C.id, Fecha: C.fecha, 'Rango Horario': C.rango }, hoja);
             PROD_CAMPOS.forEach(([f, col, last], i) => { ci[i] = columna(H, col, last); });
+            CAL_PROD.forEach(([, col], i) => { cc[i] = columna(H, col); });
             if (ci[0] === -1 || ci[5] === -1) throw new Error(`En la hoja "${hoja}" faltan las columnas "Llamadas Conectadas" o "Login".`);
             return;
         }
@@ -460,6 +491,19 @@ export async function leerProd(file, op = {}) {
         if (!horaria && !esTotal) return;
         const id = horaria ? idDe(r[C.usuario]) : String(r[C.id] ?? '').trim(); if (!id || !/^\d{3,6}$/.test(id)) return;
         const f = fechaIso(r[C.fecha]) || fechaIso(r[C.fecha2]); if (!f) return;
+        {   // App de calidad: la fila Total tal cual; de las filas por hora, la hora estimada de ingreso y salida
+            const k = `${id}|${f}`;
+            // (el ocio negativo que a veces trae Neotel cuenta como 0, igual que la columna «Ocio» del reporte)
+            if (esTotal) calT.set(k, CAL_PROD.map(([c, , tipo], i) => cc[i] === -1 ? null : tipo === 'n' || tipo === 'p' ? num(r[cc[i]]) : tipo === 's' ? Math.round(secs(r[cc[i]]) * 1000) / 1000
+                : c === 'ocio' ? Math.max(0, Math.round(secs(r[cc[i]]))) : Math.round(secs(r[cc[i]]))));
+            else {
+                const hm = /^(\d{1,2}):(\d{2})/.exec(String(r[C.rango] ?? '').trim()), lg = secs(r[cc[5]]);
+                if (hm && lg > 0) {
+                    const h0 = Number(hm[1]) * 3600 + Number(hm[2]) * 60, e = calH.get(k) || [Infinity, -Infinity];
+                    e[0] = Math.min(e[0], h0 + Math.max(0, 3600 - lg)); e[1] = Math.max(e[1], h0 + Math.min(3600, lg)); calH.set(k, e);
+                }
+            }
+        }
         const login = secs(r[ci[5]]); if (login <= 0 && !num(r[ci[0]])) return;
         if (!datos.has(`${id}|${f}`)) filas++;
         const v = PROD_CAMPOS.map(([, , , tipo], i) => ci[i] === -1 ? 0 : tipo === 'n' ? num(r[ci[i]]) : Math.round(secs(r[ci[i]])));
@@ -479,12 +523,20 @@ export async function leerProd(file, op = {}) {
     const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'convE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
     if (horaria || ci[iT] === -1) for (const v of datos.values()) v[iT] = v[iL] > 0 ? Math.round(v[iA] / v[iL]) : 0;
     for (const [k, v] of datos) if (v[5] <= 0) datos.delete(k);
-    return { fuente: 'prod', datos, asesores, filas: datos.size };
+    return { fuente: 'prod', datos, asesores, filas: datos.size, cal: { totales: calT, horas: calH } };
 }
 
 /** Notas de calidad (Sento): hoja "BD llamadas". Clave nombre|fecha → [suma, cantidad] */
 export async function leerNotas(file, op = {}) {
     const libro = await XlsxStream.open(file);
+    // App de calidad: las demás hojas (tablas de «Resultados», «Feedback»…), hasta 3000 filas cada una, tal como vienen
+    const hojas = [];
+    for (const n of libro.sheetNames) {
+        if (/^bd/i.test(n.trim())) continue;
+        const filas = [];
+        await libro.rows(n, (r, i) => { if (i > 3000) return false; filas.push(r.map(v => v === undefined ? null : v)); });
+        hojas.push({ n, filas });
+    }
     const hoja = hojaCon(libro, ['BD llamadas'], n => /bd/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "BD llamadas".');
     const datos = new Map(), equipos = new Map(), porLlamada = new Map(); let C = null, filas = 0;
@@ -514,7 +566,7 @@ export async function leerNotas(file, op = {}) {
     }, { onProgress: progreso(op, 'Leyendo notas de calidad') });
     // Equipo más frecuente de cada asesor
     const equipo = new Map([...equipos].map(([n, e]) => [n, Object.entries(e).sort((a, b) => b[1] - a[1])[0][0]]));
-    return { fuente: 'notas', datos, equipo, porLlamada, filas };
+    return { fuente: 'notas', datos, equipo, porLlamada, filas, hojas };
 }
 
 /** NPS y FRC: hoja "Base". Por asesor (clave id|fecha) y por área de la encuesta (clave área|fecha) → [prom, neutros, detract, sinResp, seResuelve, noSeResuelve] */
@@ -617,7 +669,7 @@ const ESTADO_CAMPO = (t) => /login/.test(t) ? 'login' : /admin/.test(t) ? 'admin
 export async function leerLogs(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['Base'], n => /base|log/i.test(n)) || libro.sheetNames[0];
-    const datos = new Map(), asesores = new Map(); let C = null, filas = 0;
+    const datos = new Map(), asesores = new Map(), cx = new Map(); let C = null, filas = 0;
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -626,6 +678,15 @@ export async function leerLogs(file, op = {}) {
         }
         const id = String(r[C.id] ?? '').trim(); if (!/^\d{3,6}$/.test(id)) return;
         const a = fechaHora(r[C.ini]); if (!a) return;
+        {   // App de calidad: [primer login, último logout, primer almuerzo, primer break] en segundos del día
+            const est = String(r[C.est] ?? ''), k = `${id}|${a.f}`, e = cx.get(k) || [null, null, null, null], s0 = Math.min(a.s, 86399);
+            const pausa = /almuerzo/i.test(est) ? 2 : /descanso|break/i.test(est) ? 3 : -1;
+            if (pausa >= 0) { e[pausa] = e[pausa] === null ? s0 : Math.min(e[pausa], s0); cx.set(k, e); }
+            else if (/login/i.test(est)) {
+                const b = fechaHora(r[C.fin]), sal = b ? (b.f === a.f ? Math.min(b.s, 86399) : 86399) : s0;
+                e[0] = e[0] === null ? s0 : Math.min(e[0], s0); e[1] = e[1] === null ? sal : Math.max(e[1], sal); cx.set(k, e);
+            }
+        }
         const campo = ESTADO_CAMPO(norm(String(r[C.est] ?? '').replace(/^\s*\d+\s*-\s*/, ''))); if (!campo) return;
         const b = fechaHora(r[C.fin]);
         filas++;
@@ -640,7 +701,7 @@ export async function leerLogs(file, op = {}) {
         datos.set(k, v);
         if (!asesores.has(id)) asesores.set(id, { nombre: nombreDe(r[C.ag]), origen: '' });
     }, { onProgress: progreso(op, 'Leyendo logs de estados') });
-    return { fuente: 'logs', datos, asesores, filas };
+    return { fuente: 'logs', datos, asesores, filas, cx };
 }
 
 /** Tipificaciones: motivo de cada llamada (ID de llamada) y reclamos. */
@@ -835,12 +896,13 @@ export const COLUMNAS = {
     det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id', 'dir'],
     llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS'],
     tipa: ['dia', 'mot', 'n', 'ev', 'rec', 'p', 'ne', 'de', 'si', 'no', 'notaS', 'notaN', 'recl'],
-    adh: ['a', 'dia', 'prog', 'entP', 'salP', 'ent', 'sal', 'tarde', 'antes', 'login', 'progS', 'admin', 'bano', 'alm', 'desc', 'coach', 'aus']
+    adh: ['a', 'dia', 'prog', 'entP', 'salP', 'ent', 'sal', 'tarde', 'antes', 'login', 'progS', 'admin', 'bano', 'alm', 'desc', 'coach', 'aus'],
+    cal: ['dia', 'a', 'cola', ...CAL_CAMPOS]
 };
 /** Conjuntos con datos de personas (se separan por empresa) y de área (solo por área). */
 export const POR_ASESOR = new Set(['prod', 'notas', 'nps', 'llam', 'adh']);
 /** Conjuntos por área que también guardan nombres de asesores. */
-const CON_NOMBRES = new Set([...POR_ASESOR, 'det']);
+const CON_NOMBRES = new Set([...POR_ASESOR, 'det', 'cal']);
 /** Límite por documento de Firestore (1 MB): las partes más grandes se dividen. */
 const MAX_JSON = 850000;
 
@@ -882,6 +944,32 @@ export function particionar(ds, registros, catalogo = new Map(), areaRespaldo = 
         }
     }
     return partes;
+}
+
+/**
+ * Conjunto «cal» para la app de control de calidad: un registro por asesor y día con la fila Total de productividad,
+ * la hora estimada (filas por hora), los logs (ingreso, salida, almuerzo, break) y las llamadas atendidas en la cola de ST.
+ * Solo se arma con las tres bases a la vista (productividad, logs y llamadas), para no guardar días incompletos.
+ */
+export function datosCalidad(lect, catalogo = new Map()) {
+    const P = lect.prod?.cal, X = lect.logs?.cx, L = lect.llamadas?.L;
+    if (!P || !X || !L) return null;
+    const gu = new Map();
+    for (let i = 0; i < L.id.length; i++) {
+        if (L.sub[i] !== 0 || L.cola[i] !== COLA_CALIDAD || !L.a[i]) continue;
+        const k = `${L.a[i]}|${L.f[i]}`, e = gu.get(k) || [0, 0];
+        const finS = L.fin[i] - (L.ini[i] - L.t[i]);   // hora de fin en segundos del mismo día
+        e[0]++; e[1] = Math.max(e[1], finS >= 0 && finS < 86400 ? finS : L.t[i]);
+        gu.set(k, e);
+    }
+    const out = [];
+    for (const [k, v] of P.totales) {
+        const [a, f] = k.split('|'), h = P.horas.get(k), x = X.get(k), g = gu.get(k), c = catalogo.get(a);
+        out.push({ f, area: 'todas', a, nombre: c?.nombre || lect.prod.asesores?.get(a)?.nombre || a,
+            fila: [a, c?.origen || lect.prod.asesores?.get(a)?.origen || '', ...v, h && isFinite(h[0]) ? h[0] : null, h && isFinite(h[1]) ? h[1] : null,
+                x ? x[0] : null, x ? x[1] : null, x ? x[2] : null, x ? x[3] : null, g ? g[0] : 0, g ? g[1] : null] });
+    }
+    return out;
 }
 
 /** Convierte lo leído de una fuente en registros por conjunto. */

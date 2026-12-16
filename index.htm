@@ -1382,6 +1382,178 @@
             }
         };
 
+        // =========================================================
+        // APP DE MÉTRICAS · fuente de Resultados de calidad, Productividad y Conexiones y llamadas
+        // La app de Métricas (otro proyecto de Firebase) lee las bases de «Archivos 2026» y guarda, además de sus datos,
+        // lo que esta app necesita: las hojas del archivo de resultados de Sento (config/resultados) y un registro por asesor
+        // y día con la productividad, los logs y las llamadas gestionadas (colección «cal»). Aquí solo se lee, con el usuario
+        // de Métricas de quien sincroniza; así las bases se actualizan en un solo lugar. Horarios sigue leyéndose de su archivo.
+        // =========================================================
+        const METRICAS_CFG = {
+            apiKey: "AIzaSyAMbW0Fdmxd-3931je_WuQmSV80ONQrPm8",
+            authDomain: "metricas-call-center.firebaseapp.com",
+            projectId: "metricas-call-center",
+            storageBucket: "metricas-call-center.firebasestorage.app",
+            messagingSenderId: "463345222960",
+            appId: "1:463345222960:web:384293f6bb0062680334f5"
+        };
+        const metApp = initializeApp(METRICAS_CFG, "Metricas");
+        const metAuth = getAuth(metApp), metDb = getFirestore(metApp);
+        const Met = {
+            user: null, _listo: null, _cal: null, ocupado: false, error: '',
+            NOMBRE: 'App de Métricas',
+            /** Espera a saber si hay sesión de Métricas en este navegador (Firebase la recuerda). */
+            init: () => {
+                if (Met._listo) return Met._listo;
+                Met._listo = new Promise(res => onAuthStateChanged(metAuth, (u) => {
+                    const antes = !!Met.user; Met.user = u; res(u);
+                    if (antes !== !!u) Met.cambio();
+                }));
+                return Met._listo;
+            },
+            conectado: () => !!Met.user,
+            usando: () => [Sync.src, ProdSync.src, ConxSync.src].some(x => x?.kind === 'metricas'),
+            cambio: () => {
+                [Sync, ProdSync, ConxSync].forEach(m => { if (m.src?.kind === 'metricas') m.needsPermission = !Met.user; });
+                Met._cal = null;
+                try { Fuentes.renderSidebar(); Fuentes.renderAll(); } catch (e) { console.warn(e); }
+            },
+            sinSesion: () => { const e = new Error('Inicia sesión con tu usuario de Métricas en Ajustes › Fuentes de datos.'); e.name = 'AuthRequired'; return e; },
+            textoError: (e) => {
+                const c = e?.code || '';
+                if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)) return 'Correo o contraseña de Métricas incorrectos.';
+                if (/too-many-requests/.test(c)) return 'Demasiados intentos. Espera unos minutos y vuelve a intentar.';
+                if (/network/.test(c)) return 'Sin conexión con Métricas. Revisa el internet.';
+                if (c === 'permission-denied') return 'Tu usuario de Métricas no tiene permiso para sincronizar. En Métricas, dale a tu rol la opción «Sincronizar fuentes» (o usa un usuario administrador) y publica las reglas nuevas.';
+                return e?.message || String(e);
+            },
+            entrar: async () => {
+                const email = ($('metEmail')?.value || '').trim(), pass = $('metPass')?.value || '';
+                if (!email || !pass) return UI.showToast('Escribe tu correo y contraseña de Métricas.', 'warning');
+                Met.ocupado = true; Met.error = ''; Met.render();
+                try {
+                    await signInWithEmailAndPassword(metAuth, email, pass);
+                    Met.user = metAuth.currentUser;
+                    await Met.manifest();   // comprueba que el usuario pueda leer los datos
+                    UI.showToast('Conectado con la app de Métricas.', 'success');
+                    Met.cambio();
+                    if (Met.usando()) Fuentes.syncAll(false);
+                } catch (e) {
+                    console.warn(e); Met.error = Met.textoError(e);
+                    if (e?.code === 'permission-denied') await signOut(metAuth).catch(() => {});
+                } finally { Met.ocupado = false; Met.render(); }
+            },
+            salir: async () => {
+                if (Met.usando() && !confirm('Mientras no inicies sesión de nuevo, Resultados, Productividad y Conexiones no se actualizan en este navegador. ¿Cerrar la sesión de Métricas?')) return;
+                await signOut(metAuth).catch(() => {}); Met.user = null; Met.cambio();
+            },
+            manifest: async () => {
+                if (!Met.user) throw Met.sinSesion();
+                const s = await getDoc(doc(metDb, 'config', 'manifest'));
+                return s.exists() ? s.data() : {};
+            },
+            /** Registros por asesor y día del año (colección «cal»), con una versión que cambia cuando Métricas guarda algo nuevo. */
+            cal: async (anio) => {
+                const m = await Met.manifest();
+                const partes = Object.entries(m.parts || {}).filter(([, p]) => p.ds === 'cal' && String(p.mes || '').startsWith(String(anio))).sort(([a], [b]) => a.localeCompare(b));
+                const version = partes.length ? `metricas|${anio}|` + partes.map(([id, p]) => `${id}:${p.h}`).join(',') : '';
+                if (!partes.length) { const e = new Error(`Métricas todavía no tiene productividad ni conexiones de ${anio} para esta app. En Métricas pulsa «Sincronizar todo».`); e.name = 'SinDatos'; throw e; }
+                if (Met._cal?.version === version) return Met._cal;
+                const docs = await Promise.all(partes.map(([id]) => getDoc(doc(metDb, 'cal', id))));
+                const filas = [];
+                docs.forEach((d, i) => {
+                    if (!d.exists()) return;
+                    const mes = partes[i][1].mes, x = JSON.parse(d.data().json || '{}'), cols = x.cols || [], nombres = x.nombres || {};
+                    for (const f of x.filas || []) {
+                        const r = {}; cols.forEach((c, j) => { r[c] = f[j]; });
+                        r.a = String(r.a); r.f = `${mes}-${String(r.dia).padStart(2, '0')}`; r.nombre = nombres[r.a] || r.a;
+                        filas.push(r);
+                    }
+                });
+                Met._cal = { version, filas, anio };
+                return Met._cal;
+            },
+            /** Hojas del archivo de resultados de Sento (todas menos la de llamadas), como un libro de Excel. */
+            resultados: async () => {
+                if (!Met.user) throw Met.sinSesion();
+                const s = await getDoc(doc(metDb, 'config', 'resultados'));
+                if (!s.exists()) { const e = new Error('Métricas todavía no tiene el archivo de resultados de Sento. En Métricas pulsa «Sincronizar todo».'); e.name = 'SinDatos'; throw e; }
+                const d = s.data(), wb = XLSX.utils.book_new();
+                JSON.parse(d.json || '[]').forEach(h => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(h.filas || []), String(h.n).slice(0, 31)));
+                return { wb, modificado: d.modificado || d.actualizado || '', archivo: d.archivo || '' };
+            },
+            /** Cambia Resultados, Productividad y Conexiones a la app de Métricas (conserva los filtros elegidos). */
+            usar: async () => {
+                if (!Met.user) return UI.showToast('Primero inicia sesión con tu usuario de Métricas.', 'warning');
+                if (!confirm('Resultados de calidad, Productividad y Conexiones y llamadas se van a leer de la app de Métricas, y esta app deja de usar sus propios archivos para esas tres fuentes. Horarios sigue con su archivo. ¿Continuar?')) return;
+                const anio = new Date().getFullYear(), guardar = [];
+                if (Sync.allowed()) {
+                    const prev = Sync.src || Sync._prev || {}, keep = {};
+                    ['weeksMode', 'weeksValue', 'cola', 'areaDestino', 'hoja', 'fbModo', 'fbSemana', 'configured', 'anio', 'hojasVistas', 'hojaUsada', 'colasVistas', 'semanasVistas'].forEach(k => { if (prev[k] !== undefined) keep[k] = prev[k]; });
+                    Sync.stop();
+                    Sync.src = { ...Sync.newSrc({}), ...keep, kind: 'metricas', name: Met.NOMBRE + ' · Resultados de calidad Sento', anio: keep.anio || anio, seen: {} };
+                    Sync.needsPermission = false; guardar.push(Sync.save());
+                }
+                if (ProdSync.allowed()) {
+                    const prev = ProdSync.src || ProdSync._prev || {};
+                    ProdSync.stop();
+                    ProdSync.src = { ...ProdSync.newSrc({}), colaSugerir: prev.colaSugerir ?? 'Servicio Técnico', pendientes: prev.pendientes || [], colasVistas: prev.colasVistas || [], lectura: prev.lectura,
+                        kind: 'metricas', name: Met.NOMBRE + ' · Productividad', anio: Number(prev.anio) || anio, seen: null, lector: 52 };
+                    ProdSync._prev = null; ProdSync.needsPermission = false; guardar.push(ProdSync.save());
+                    ConxSync.src = { kind: 'metricas', name: Met.NOMBRE + ' · Logs y llamadas por agente' }; ConxSync.needsPermission = false;
+                    await Idb.del(ConxSync.CACHE).catch(() => {}); guardar.push(ConxSync.save());
+                }
+                await Promise.all(guardar);
+                Fuentes.renderAll(); Fuentes.renderSidebar();
+                await Fuentes.syncAll(true);
+            },
+            /** Vuelve a los archivos: las tres fuentes quedan sin vincular para elegir de nuevo cada archivo. */
+            dejar: async () => {
+                if (!confirm('Resultados, Productividad y Conexiones quedan sin fuente hasta que vuelvas a vincular cada archivo. Los datos ya cargados se conservan. ¿Continuar?')) return;
+                if (Sync.src?.kind === 'metricas') { Sync.stop(); Sync._prev = Sync.src; Sync.src = null; await Idb.del(Sync.KEY).catch(() => {}); Vinculos.olvidar('sync'); }
+                if (ProdSync.src?.kind === 'metricas') { ProdSync.stop(); ProdSync._prev = ProdSync.src; ProdSync.src = null; await Idb.del(ProdSync.KEY).catch(() => {}); Vinculos.olvidar('prod'); }
+                if (ConxSync.src?.kind === 'metricas') { ConxSync.src = null; await Idb.del(ConxSync.KEY).catch(() => {}); await Idb.del(ConxSync.CACHE).catch(() => {}); Vinculos.olvidar('conx'); }
+                Fuentes.renderAll(); Fuentes.renderSidebar();
+            },
+            /** En una fuente que lee de Métricas, «Reanudar» lleva a iniciar sesión. */
+            pedirSesion: () => { try { $('btnSettings').click(); App.switchSettingsTab('tabFuentes'); setTimeout(() => $('metEmail')?.focus(), 300); } catch (e) { console.warn(e); } },
+            render: () => { const el = $('metBox'); if (el) el.innerHTML = Met.box(); },
+            box: () => {
+                if (!Sync.allowed() && !ProdSync.allowed()) return '';
+                const usando = Met.usando(), todas = (!Sync.allowed() || Sync.src?.kind === 'metricas') && (!ProdSync.allowed() || (ProdSync.src?.kind === 'metricas' && ConxSync.src?.kind === 'metricas'));
+                const intro = `<p class="hint" style="margin-bottom:12px;">Las bases se actualizan en un solo lugar: la app de Métricas lee la carpeta «Archivos 2026» y esta app toma de ahí los <strong>resultados de calidad</strong>, la <strong>productividad</strong> y las <strong>conexiones y llamadas</strong>. «1. Horarios y Datos Asesores ST» sigue con su archivo, abajo.</p>`;
+                if (!Met.user) return `
+                    <div class="panel-soft" style="max-width:820px;">
+                        <h3 class="panel-title">App de Métricas</h3>${intro}
+                        ${usando ? `<div class="callout warn" style="margin-bottom:12px;">Inicia sesión para seguir actualizando las fuentes que leen de Métricas.</div>` : ''}
+                        <div class="sync-filters">
+                            <div class="form-group"><label>Correo de Métricas</label><input type="email" id="metEmail" autocomplete="username" placeholder="tu correo"></div>
+                            <div class="form-group"><label>Contraseña de Métricas</label><input type="password" id="metPass" autocomplete="current-password" onkeydown="if(event.key==='Enter')Met.entrar()"></div>
+                        </div>
+                        ${Met.error ? `<div class="callout warn" style="margin-bottom:10px;">${esc(Met.error)}</div>` : ''}
+                        <button class="btn-action btn-primary" onclick="Met.entrar()" ${Met.ocupado ? 'disabled' : ''}><i class="fas fa-right-to-bracket"></i> ${Met.ocupado ? 'Conectando…' : 'Conectar con Métricas'}</button>
+                        <p class="hint" style="margin-top:8px;">Usa el mismo usuario con el que sincronizas en Métricas. Este navegador recuerda la sesión.</p>
+                    </div>`;
+                return `
+                    <div class="panel-soft" style="max-width:820px;">
+                        <h3 class="panel-title">App de Métricas <span class="fuente-est ok" style="margin-left:6px;">Conectada</span></h3>${intro}
+                        <p style="font-size:13px; margin-bottom:10px;">Sesión: <strong>${esc(Met.user.email || '')}</strong></p>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            ${todas ? '' : `<button class="btn-action btn-primary" onclick="Met.usar()"><i class="fas fa-link"></i> Usar Métricas para Resultados, Productividad y Conexiones</button>`}
+                            ${usando ? `<button class="btn-action" onclick="Met.dejar()">Volver a usar archivos</button>` : ''}
+                            <button class="btn-action btn-danger-soft" onclick="Met.salir()">Cerrar sesión de Métricas</button>
+                        </div>
+                        ${todas ? `<p class="hint" style="margin-top:10px;">Las tres fuentes leen de Métricas. Después de pulsar «Sincronizar todo» en Métricas, esta app toma los cambios en su próxima actualización (o con «Sincronizar todo ahora»).</p>` : ''}
+                    </div>`;
+            }
+        };
+        window.Met = Met;
+        /** Semana del año como NUM.DE.SEMANA(fecha; 2) de Excel (lunes a domingo; la semana 1 es la del 1 de enero), igual que el reporte. */
+        const semanaExcel = (iso) => {
+            const d = Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)), e1 = Date.UTC(+iso.slice(0, 4), 0, 1);
+            return Math.floor(((d - e1) / 86400000 + (new Date(e1).getUTCDay() + 6) % 7) / 7) + 1;
+        };
+
         // Logo de Grupo Distelsa (si no carga, se muestra el nombre en texto con los colores de marca)
         const BRAND_LOGO_URL = "https://grupodistelsa.hiringroom.com/data/accounts/grupodistelsa/microsite/4b85d09a2d01356cf9690862c4188fa9.png";
         document.querySelectorAll('img.brand-logo').forEach(img => {
@@ -1721,7 +1893,8 @@
             });
         });
 
-        $('btnLogout').addEventListener('click', () => signOut(auth));
+        // Al cerrar sesión a propósito también se cierra la de Métricas (si había), para que otra persona en este navegador no la use
+        $('btnLogout').addEventListener('click', () => { signOut(metAuth).catch(() => {}); signOut(auth); });
 
         const Config = {
             load: async () => {
@@ -1819,7 +1992,7 @@
                 }
 
                 App.startDataSync();
-                setTimeout(async () => { await Vinculos.cargar(); await Promise.all([ProdSync.init(), HorSync.init()]).catch(e => console.warn(e)); Fuentes.init(); Vinculos.restaurarEnlaces().catch(e => console.warn(e)); Fuentes.renderSidebar(); }, 1500);   // espera a que lleguen los usuarios (para los códigos Neotel)
+                setTimeout(async () => { await Promise.all([Vinculos.cargar(), Met.init()]); await Promise.all([ProdSync.init(), HorSync.init()]).catch(e => console.warn(e)); Fuentes.init(); Vinculos.restaurarEnlaces().catch(e => console.warn(e)); Fuentes.renderSidebar(); }, 1500);   // espera a que lleguen los usuarios (para los códigos Neotel)
             },
 
             teardown: () => {
@@ -3398,6 +3571,11 @@
                 try { Sync.src = await Idb.get(Sync.KEY) || null; } catch (e) { console.warn(e); }
                 Sync._ini = true;
                 if (!Sync.src) { Sync.renderSidebar(); Fuentes.refresh?.(); return; }
+                if (Sync.src.kind === 'metricas') {
+                    await Met.init();
+                    if (Met.user) Sync.start(); else { Sync.needsPermission = true; Sync.renderSidebar(); }
+                    return;
+                }
                 if (Sync.src.kind === 'url') {
                     if (Sync.src.provider === 'm365') {
                         try { await Remote.token(false); Sync.start(); }
@@ -3514,6 +3692,10 @@
             /** Requiere un clic del usuario: el navegador pide confirmar el acceso al archivo en cada sesión. */
             resume: async () => {
                 if (!Sync.src) return;
+                if (Sync.src.kind === 'metricas') {
+                    if (Met.user) { Sync.needsPermission = false; Sync.start(); } else Met.pedirSesion();
+                    return Sync.renderSidebar();
+                }
                 if (Sync.src.kind === 'url') {
                     try { await Remote.token(true); Sync.needsPermission = false; Sync.start(); }
                     catch (e) { UI.showToast(e.message, 'warning'); }
@@ -3535,6 +3717,10 @@
 
             /** Lista los Excel a revisar (el archivo vinculado, o todos los .xlsx de la carpeta y sus subcarpetas). */
             listFiles: async () => {
+                if (Sync.src.kind === 'metricas') {
+                    const r = await Met.resultados();
+                    return [{ path: 'metricas:resultados', file: { lastModified: r.modificado }, wb: r.wb }];
+                }
                 if (Sync.src.kind === 'url') {
                     const meta = await Remote.fetchMeta(Sync.src);
                     return [{ path: Sync.src.url, file: { lastModified: meta.version, arrayBuffer: meta.getBuffer } }];
@@ -3566,11 +3752,11 @@
                         const anio = Sync.src.anio;
                         const pathYear = Number((f.path.match(/(?:^|\/|\s)(20\d{2})(?:\/|\s|\.|$)/) || [])[1]);
                         if (pathYear && pathYear !== anio) { Sync.src.seen[f.path] = f.file.lastModified; continue; }
-                        const buf = await f.file.arrayBuffer();
-                        // Un CSV (p. ej. Google Sheets) se lee como texto
-                        const wb = Sync.src.kind === 'url' && !/^PK/.test(String.fromCharCode(...new Uint8Array(buf.slice(0, 2))))
+                        const buf = f.wb ? null : await f.file.arrayBuffer();
+                        // Un CSV (p. ej. Google Sheets) se lee como texto; desde Métricas ya llega el libro armado
+                        const wb = f.wb || (Sync.src.kind === 'url' && !/^PK/.test(String.fromCharCode(...new Uint8Array(buf.slice(0, 2))))
                             ? XLSX.read(new TextDecoder().decode(buf), { type: 'string' })
-                            : XLSX.read(new Uint8Array(buf), { type: 'array', sheetRows: Importer.MAX_ROWS, dense: true });
+                            : XLSX.read(new Uint8Array(buf), { type: 'array', sheetRows: Importer.MAX_ROWS, dense: true }));
                         if (!Sync.src.configured) {
                             // Vista previa: detectar colas y semanas sin escribir nada
                             const pv = Importer.extract(wb, { anio, areaDestino: '', sheet: Sync.src.hoja || '' });
@@ -3694,7 +3880,7 @@
                 const seen = Object.keys(Sync.src.seen || {});
                 pane.innerHTML = `
                     <div class="panel-soft" style="max-width:640px;">
-                        <h3 class="panel-title">${Sync.src.kind === 'url' ? `${esc(Remote.label(Sync.src.provider))}: ${esc(Sync.src.name)}` : `${Sync.src.kind === 'file' ? 'Archivo' : 'Carpeta'} en esta PC: ${esc(Sync.src.name)}`}</h3>
+                        <h3 class="panel-title">${Sync.src.kind === 'metricas' ? `Desde la app de Métricas: Base Resultados de calidad Sento` : Sync.src.kind === 'url' ? `${esc(Remote.label(Sync.src.provider))}: ${esc(Sync.src.name)}` : `${Sync.src.kind === 'file' ? 'Archivo' : 'Carpeta'} en esta PC: ${esc(Sync.src.name)}`}</h3>
                         <h4 style="font-size:13px; font-weight:600; margin-bottom:10px;">Qué se carga</h4>
                         <div class="sync-filters">
                             <div class="form-group" style="grid-column: 1 / -1;">
@@ -4827,6 +5013,7 @@
             init: async () => {
                 ConxSync.src = null; ConxSync.needsPermission = false;
                 try { ConxSync.src = await Idb.get(ConxSync.KEY) || null; } catch (e) { console.warn(e); }
+                if (ConxSync.src?.kind === 'metricas') { await Met.init(); ConxSync.needsPermission = !Met.user; }
                 if (ConxSync.src?.kind === 'file') {
                     if (!ConxSync.src.handle) ConxSync.src = null;
                     else ConxSync.needsPermission = (await ConxSync.src.handle.queryPermission({ mode: 'read' })) !== 'granted';
@@ -4912,8 +5099,28 @@
                 try { cache = await Idb.get(ConxSync.CACHE) || null; } catch {}
                 const deCache = (msg) => { ConxSync.lastResult = msg; return cache ? { datos: cache.datos, changed: false } : null; };
                 if (s.kind === 'file' && ConxSync.needsPermission) return deCache('Esperando permiso de lectura; se usan los datos de la última lectura.');
+                if (s.kind === 'metricas' && !Met.user) { ConxSync.needsPermission = true; return deCache('Falta iniciar sesión en Métricas; se usan los datos de la última lectura.'); }
                 try {
                     let file, version;
+                    if (s.kind === 'metricas') {
+                        // Desde Métricas: primer login y último logout, inicio de almuerzo y break (Base Logs) y llamadas atendidas (Base Llamadas por agente)
+                        const anio = Number(ProdSync.src?.anio) || new Date().getFullYear();
+                        const t0 = Date.now(), c = await Met.cal(anio);
+                        if (!force && cache?.version === c.version) return { datos: cache.datos, changed: false };
+                        const datos = {}; let dias = 0, llamadas = 0;
+                        for (const r of c.filas) {
+                            const e = {};
+                            if (r.cI !== null && r.cI !== undefined) { e.i = r.cI; e.o = r.cO ?? r.cI; dias++; }
+                            if (r.cA !== null && r.cA !== undefined) e.a = r.cA;
+                            if (r.cB !== null && r.cB !== undefined) e.b = r.cB;
+                            if (r.cG) { e.g = r.cG; llamadas += r.cG; if (r.cU !== null && r.cU !== undefined) e.u = r.cU; }
+                            if (Object.keys(e).length) datos[`${r.a}|${r.f}`] = e;
+                        }
+                        await Idb.set(ConxSync.CACHE, { version: c.version, nombre: 'metricas', datos, fecha: new Date().toISOString() }).catch(() => {});
+                        s.lastRead = new Date().toISOString(); await ConxSync.save().catch(() => {});
+                        ConxSync.lastResult = `Desde Métricas: ${dias} día(s)-asesor con ingreso y salida; ${llamadas} llamada(s) gestionadas; leído en ${Math.round((Date.now() - t0) / 1000)} s.`;
+                        return { datos, changed: cache?.version !== c.version };
+                    }
                     if (s.kind === 'url') {
                         const meta = await Remote.fetchMeta(s);
                         version = meta.version;
@@ -5006,6 +5213,14 @@
             box: () => {
                 if (!ProdSync.allowed()) return '';
                 const s = ConxSync.src;
+                if (s?.kind === 'metricas') return `
+                    <div class="panel-soft" style="max-width:760px; margin-top:16px;">
+                        <h3 class="panel-title">Conexiones y llamadas: desde la app de Métricas</h3>
+                        <p class="hint" style="margin-bottom:12px;">La hora exacta de ingreso y salida, el inicio de almuerzo y break salen de «Base Logs» y las llamadas gestionadas de «Base LLamadas por Agente» (cola de Servicio Técnico). Se leen junto con la productividad.</p>
+                        <p style="font-size:13px; margin-bottom:6px;"><strong>Estado:</strong> ${ConxSync.needsPermission ? 'falta iniciar sesión en Métricas' : ProdSync.busy ? esc(ProdSync.progress) : 'activo (se lee con la productividad)'}</p>
+                        <p style="font-size:13px; margin-bottom:6px;"><strong>Última lectura:</strong> ${s.lastRead ? esc(new Date(s.lastRead).toLocaleString('es-GT')) : '—'}</p>
+                        <p style="font-size:13px; margin-bottom:6px;"><strong>Último resultado:</strong> ${esc(ConxSync.lastResult || '—')}</p>
+                    </div>`;
                 const intro = `<p class="hint" style="margin-bottom:12px;">Con el Excel de llamadas y conexiones (hojas "${ConxSync.SHEET_C}" y "${ConxSync.SHEET_L}") la <strong>hora de ingreso y salida es exacta</strong> (primer Login y último Logout de Neotel) y se agrega el indicador <strong>Llamadas gestionadas</strong> (las que el asesor atendió). Se lee junto con la productividad, en el mismo horario, y solo cuando el archivo cambia.</p>`;
                 if (!s) return `
                     <div class="panel-soft" style="max-width:760px; margin-top:16px;">
@@ -5496,6 +5711,7 @@
             resumeAll: async () => {
                 const pedir = async (src) => {
                     if (!src) return true;
+                    if (src.kind === 'metricas') { if (Met.user) return true; Met.pedirSesion(); return false; }
                     if (src.kind === 'url') { if (src.provider !== 'm365') return true; try { await Remote.token(true); return true; } catch (e) { UI.showToast(e.message, 'warning'); return false; } }
                     try { return (await src.handle.queryPermission({ mode: 'read' })) === 'granted' || (await src.handle.requestPermission({ mode: 'read' })) === 'granted'; } catch (e) { console.warn(e); return false; }
                 };
@@ -5512,7 +5728,7 @@
                 const box = $('syncSidebar'); if (!box) return;
                 const pb = $('prodSyncStatus'); if (pb) pb.style.display = 'none';
                 if (!Fuentes.alguna()) {
-                    if (Vinculos.faltan().some(id => Vinculos.datos[id].kind !== 'url')) { box.style.display = ''; box.innerHTML = `<button class="sync-resume" onclick="document.getElementById('btnSettings').click(); App.switchSettingsTab('tabFuentes')" title="Este navegador perdió los vínculos de los archivos"><i class="fas fa-link"></i> Restaurar vínculos</button>`; return; }
+                    if (Vinculos.faltan().some(id => !['url', 'metricas'].includes(Vinculos.datos[id].kind))) { box.style.display = ''; box.innerHTML = `<button class="sync-resume" onclick="document.getElementById('btnSettings').click(); App.switchSettingsTab('tabFuentes')" title="Este navegador perdió los vínculos de los archivos"><i class="fas fa-link"></i> Restaurar vínculos</button>`; return; }
                     box.style.display = 'none'; return;
                 }
                 box.style.display = '';
@@ -5554,6 +5770,7 @@
                 if (!pane.dataset.listo) {
                     pane.dataset.listo = '1';
                     pane.innerHTML = `
+                        <div id="metBox" style="margin-bottom:16px;"></div>
                         <div class="panel-soft" style="max-width:820px;">
                             <h3 class="panel-title">Fuentes de datos</h3>
                             <p class="hint" style="margin-bottom:12px;">Todas se actualizan juntas, con el mismo horario y el mismo botón. Cada una solo vuelve a leer su archivo si cambió. Para vincular o cambiar un archivo, abre su sección abajo.</p>
@@ -5561,6 +5778,7 @@
                         </div>
                         <div id="fuentesHorario"></div>`;
                 }
+                Met.render();
                 $('fuentesHorario').innerHTML = canProd ? ProdSync.horarioBox().replace('max-width:760px', 'max-width:820px') : '';
                 const hm = $('prodHorModo');
                 if (hm) hm.onchange = () => { $('prodHorCadaBox').style.display = hm.value === 'intervalo' ? '' : 'none'; $('prodHorHorasBox').style.display = hm.value === 'intervalo' ? 'none' : ''; };
@@ -6028,6 +6246,11 @@
                 await ConxSync.init().catch(e => console.warn(e));
                 try { ProdSync.src = await Idb.get(ProdSync.KEY) || null; } catch (e) { console.warn(e); }
                 if (!ProdSync.src) return ProdSync.renderStatus();
+                if (ProdSync.src.kind === 'metricas') {
+                    await Met.init();
+                    if (Met.user) ProdSync.start(); else { ProdSync.needsPermission = true; ProdSync.renderStatus(); }
+                    return;
+                }
                 if (ProdSync.src.kind === 'url') {
                     if (ProdSync.src.provider !== 'm365') return ProdSync.start();
                     try { await Remote.token(false); ProdSync.start(); } catch { ProdSync.needsPermission = true; ProdSync.renderStatus(); }
@@ -6143,6 +6366,10 @@
             /** Requiere un clic: el navegador (o Microsoft) pide confirmar el acceso en cada sesión. */
             resume: async () => {
                 if (!ProdSync.src) return;
+                if (ProdSync.src.kind === 'metricas') {
+                    if (Met.user) { ProdSync.needsPermission = false; ConxSync.needsPermission = false; ProdSync.start(true); } else Met.pedirSesion();
+                    return ProdSync.renderStatus();
+                }
                 if (ProdSync.src.kind === 'url') {
                     try { await Remote.token(true); ProdSync.needsPermission = false; ProdSync.start(true); }
                     catch (e) { UI.showToast(e.message, 'warning'); }
@@ -6224,6 +6451,11 @@
              */
             resolve: async (force) => {
                 const s = ProdSync.src;
+                if (s.kind === 'metricas') {
+                    const c = await Met.cal(Number(s.anio));
+                    if (!force && s.seen === c.version) return null;
+                    return { metricas: c, version: c.version, name: Met.NOMBRE };
+                }
                 if (s.kind === 'url') {
                     const meta = await Remote.fetchMeta(s);
                     if (!force && s.seen === meta.version) return null;
@@ -6289,10 +6521,10 @@
                     let got = await ProdSync.resolve(force);
                     if (!got && cx?.changed) got = await ProdSync.resolve(true);   // cambió solo el de conexiones: se recalcula igual
                     if (!got) { ok = true; ProdSync.lastCheck = new Date(); ProdSync.lastResult = 'Sin cambios en el archivo.'; return; }
-                    const file = got.file;
+                    const file = got.file, desdeMet = got.metricas || null;
                     const t0 = Date.now();
-                    const book = await XlsxStream.open(file);
-                    if (!book.sheetNames.includes(ProdSync.SHEET)) throw new Error(`El archivo no tiene la hoja "${ProdSync.SHEET}".`);
+                    const book = desdeMet ? null : await XlsxStream.open(file);
+                    if (book && !book.sheetNames.includes(ProdSync.SHEET)) throw new Error(`El archivo no tiene la hoja "${ProdSync.SHEET}".`);
 
                     // Asesores vinculados por código Neotel (solo ellos se guardan)
                     const byCode = new Map();
@@ -6329,7 +6561,48 @@
                         horas.set(k, e);
                     } };
 
-                    await book.rows(ProdSync.SHEET, (r, n) => {
+                    /** Suma el día del asesor a su día, semana, mes y año. */
+                    const sumarDia = (codigo, u, fecha, wk, mm, b) => {
+                        const p = per.get(codigo) || { user: u, total: prodEmpty(), semanas: {}, meses: {}, dias: {}, wk: {} };
+                        diaInfo.set(fecha, { wk, mm }); p.wk[fecha] = wk;
+                        prodAdd(p.total, b);
+                        prodAdd(p.semanas[wk] || (p.semanas[wk] = prodEmpty()), b);
+                        prodAdd(p.meses[mm] || (p.meses[mm] = prodEmpty()), b);
+                        const dm = p.dias[mm] || (p.dias[mm] = {});
+                        prodAdd(dm[fecha] || (dm[fecha] = prodEmpty()), b);
+                        per.set(codigo, p);
+                    };
+                    if (desdeMet) {
+                        // Desde Métricas: la fila Total de cada día con los mismos valores que las columnas del reporte
+                        // («Llamadas Conectadas» = entrantes, «TMO» = promedio de conversación entrante, «% Ocio» = porc. ÷ 100…)
+                        ProdSync.progress = 'Leyendo desde Métricas…'; ProdSync.renderStatus();
+                        const nombre = (v) => String(v ?? '').replace(/\t/g, ' ').replace(/\s+/g, ' ').trim();
+                        for (const r of desdeMet.filas) {
+                            filas++;
+                            const codigo = r.a, cola = String(r.cola || '').trim(), fecha = r.f;
+                            if (!codigo || !fecha || Number(fecha.slice(0, 4)) !== anio) continue;
+                            if (cola) colas.add(cola);
+                            const u = byCode.get(codigo);
+                            if (!u) {
+                                const v = vistos.get(codigo) || { nombreNeotel: nombre(r.nombre) || codigo, dias: 0, colas: new Set() };
+                                v.dias++; v.colas.add(cola); vistos.set(codigo, v);
+                                continue;
+                            }
+                            const val = (k) => { const x = Number(r[k]); return isFinite(x) ? x : 0; };
+                            const b = { d: 1, tmo: val('avgConvE') };
+                            PROD_CALLS.forEach(c => { b[c.f] = val(c.f === 'llam' ? 'llamE' : c.f); });
+                            PROD_AVGS.forEach(a => { const v = val(a.f); if (v > 0) { b['a_' + a.f] = v; b['n_' + a.f] = 1; } });
+                            const loginDia = val('login');
+                            PROD_STATES.forEach(st => {
+                                const t = val(st.f);
+                                b[st.f] = t;
+                                if (st.f !== 'login') b[pctKey(st)] = st.pcol ? val(pctKey(st)) / 100 : (loginDia ? t / loginDia : 0);
+                            });
+                            b.dAlm = b.almuerzo > 300 ? 1 : 0; b.dDesc = b.descanso > 60 ? 1 : 0;
+                            sumarDia(codigo, u, fecha, 'S' + semanaExcel(fecha), fecha.slice(5, 7), b);
+                            if (r.hIni !== null && r.hIni !== undefined && r.hFin !== null && r.hFin !== undefined) horas.set(codigo + '|' + fecha, { ini: r.hIni, fin: r.hFin });
+                        }
+                    } else await book.rows(ProdSync.SHEET, (r, n) => {
                         if (n === 1) {
                             H = r.map(x => String(x ?? '').trim());
                             Object.assign(C, {
@@ -6372,20 +6645,12 @@
                         });
                         // Días en que tomó almuerzo (más de 5 min) y break (más de 1 min): base del promedio por día de esas pausas
                         b.dAlm = b.almuerzo > 300 ? 1 : 0; b.dDesc = b.descanso > 60 ? 1 : 0;
-                        const p = per.get(codigo) || { user: u, total: prodEmpty(), semanas: {}, meses: {}, dias: {}, wk: {} };
-                        const wk = 'S' + Number(r[C.semana]), mm = String(Number(r[C.mes])).padStart(2, '0');
-                        diaInfo.set(fecha, { wk, mm }); p.wk[fecha] = wk;
-                        prodAdd(p.total, b);
-                        prodAdd(p.semanas[wk] || (p.semanas[wk] = prodEmpty()), b);
-                        prodAdd(p.meses[mm] || (p.meses[mm] = prodEmpty()), b);
-                        const dm = p.dias[mm] || (p.dias[mm] = {});
-                        prodAdd(dm[fecha] || (dm[fecha] = prodEmpty()), b);
-                        per.set(codigo, p);
+                        sumarDia(codigo, u, fecha, 'S' + Number(r[C.semana]), String(Number(r[C.mes])).padStart(2, '0'), b);
                     }, {
                         quick: { col: 2, values: new Set(['Total']), light },   // filas de total diario completas; las de cada hora, solo login
                         onProgress: async (pct) => { ProdSync.progress = `Leyendo ${pct}%…`; ProdSync.renderStatus(); await new Promise(r => setTimeout(r, 0)); }
                     });
-                    if (C.rango !== 2) console.warn('La columna "Rango Horario" no está en C; el filtro rápido usa la columna C.');
+                    if (book && C.rango !== 2) console.warn('La columna "Rango Horario" no está en C; el filtro rápido usa la columna C.');
                     // Con el archivo de conexiones: ingreso y salida exactos (reemplazan la estimación) y llamadas gestionadas
                     let nExactos = 0, nGest = 0;
                     for (const [k, x] of Object.entries(cx?.datos || {})) {
@@ -6632,7 +6897,7 @@
                 const vinculados = Object.values(State.usersMap).filter(u => u.codigo_neotel).sort((a, b) => a.nombre.localeCompare(b.nombre));
                 pane.innerHTML = `
                     <div class="panel-soft" style="max-width:760px;">
-                        <h3 class="panel-title">${s.kind === 'url' ? `${esc(Remote.label(s.provider))}: ${esc(s.name)}` : `${s.kind === 'folder' ? 'Carpeta' : 'Archivo'} en esta PC: ${esc(s.name)}`}</h3>
+                        <h3 class="panel-title">${s.kind === 'metricas' ? 'Desde la app de Métricas: Base Productividad 2026' : s.kind === 'url' ? `${esc(Remote.label(s.provider))}: ${esc(s.name)}` : `${s.kind === 'folder' ? 'Carpeta' : 'Archivo'} en esta PC: ${esc(s.name)}`}</h3>
                         ${s.kind === 'folder' && s.archivoUsado ? `<p class="hint" style="margin-bottom:10px;">Archivo leído: ${esc(s.archivoUsado)}</p>` : ''}
                         ${(s.columnasFaltantes || []).length ? `<div class="callout warn">El archivo no trae estas columnas (se toman como 0): ${esc(s.columnasFaltantes.join(', '))}.</div>` : ''}
                         <div class="sync-filters">
@@ -7341,9 +7606,9 @@
             },
             /** Los enlaces web (SharePoint, Google) no necesitan permiso de archivo: se restauran solos al entrar. */
             restaurarEnlaces: async () => {
-                const ids = Vinculos.faltan().filter(id => Vinculos.datos[id].kind === 'url' && Vinculos.datos[id].url);
+                const ids = Vinculos.faltan().filter(id => (Vinculos.datos[id].kind === 'url' && Vinculos.datos[id].url) || Vinculos.datos[id].kind === 'metricas');
                 if (!ids.length) return;
-                for (const id of ids) { const m = Vinculos.mod(id); m.src = Vinculos.nuevoSrc(id, Vinculos.datos[id], { kind: 'url' }); await Idb.set(m.KEY, m.src).catch(() => {}); }
+                for (const id of ids) { const m = Vinculos.mod(id), k = Vinculos.datos[id].kind; m.src = Vinculos.nuevoSrc(id, Vinculos.datos[id], { kind: k }); await Idb.set(m.KEY, m.src).catch(() => {}); }
                 await Vinculos.reiniciar();
                 UI.showToast(`Se restauraron ${ids.length} vínculo(s) por enlace: ${ids.map(id => Vinculos.NOMBRES[id]).join(', ')}.`, 'success', 6000);
             },
@@ -7371,7 +7636,7 @@
             },
             /** Restaura todos los vínculos de archivos eligiendo una sola carpeta que los contenga (por ejemplo «OneDrive - Distelsa»). */
             restaurar: async () => {
-                const ids = Vinculos.faltan().filter(id => Vinculos.datos[id].kind !== 'url');
+                const ids = Vinculos.faltan().filter(id => !['url', 'metricas'].includes(Vinculos.datos[id].kind));
                 if (!ids.length || Vinculos.busy) return;
                 if (typeof window.showDirectoryPicker !== 'function') return alert("Para restaurar los vínculos abre la app en Google Chrome o Microsoft Edge.");
                 let raiz;
@@ -7406,7 +7671,7 @@
             html: () => {
                 let f = []; try { f = Vinculos.faltan(); } catch (e) { console.warn('Vínculos:', e); }
                 if (!f.length) return '';
-                const arch = f.filter(id => Vinculos.datos[id].kind !== 'url');
+                const arch = f.filter(id => !['url', 'metricas'].includes(Vinculos.datos[id].kind));
                 return `<div class="callout warn" style="margin-bottom:12px;">
                     <strong>Este navegador perdió el vínculo de ${f.length === 1 ? 'un archivo' : `${f.length} archivos`}.</strong>
                     La app los recuerda: ${f.map(id => `<b>${esc(Vinculos.NOMBRES[id])}</b> (${esc(Vinculos.datos[id].nombre)})`).join(', ')}.
