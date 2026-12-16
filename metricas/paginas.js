@@ -77,18 +77,20 @@ function graficaServicio(canvas, ks, gran, m, m20, ar) {
         box.parentNode.insertBefore(w, box); w.appendChild(box); box.style.width = ancho + 'px';
         w.insertAdjacentHTML('beforebegin', '<p class="legend-note" style="margin:0 0 6px">Desliza la gráfica hacia los lados para ver todos los días.</p>');
     }
+    // Cada indicador lleva su meta en la leyenda y una raya punteada sobre cada barra (solo el nivel de servicio elegido)
+    const conMeta = (k, nombre, extra) => { const v = meta(k, ar), def = { servicio: 1, servicio20: 1, atencion: 1, abandono: -1 }[k];
+        return { ...extra, nombre, label: ok(v) ? `${nombre} (meta ${def < 0 ? '≤' : '≥'} ${fPct(v, 0)})` : nombre, ...(ok(v) ? { meta: v } : {}) }; };
     return grafica(canvas, {
         type: 'bar',
         data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
-            { label: '% Atención', data: ks.map(k => m.get(k)?.atencion ?? null), backgroundColor: COLOR.azul, borderRadius: 4, fmtEtiqueta: fPctE },
-            ...(verNS('15') ? [{ label: '% Servicio 15 s', data: ks.map(k => m.get(k)?.servicio ?? null), backgroundColor: COLOR.verde, borderRadius: 4, fmtEtiqueta: fPctE }] : []),
-            ...(verNS('20') ? [{ label: '% Servicio 20 s', data: ks.map(k => m20.get(k)?.servicio20 ?? null), backgroundColor: COLOR.teal, borderRadius: 4, fmtEtiqueta: fPctE }] : []),
-            { label: '% Abandono', data: ks.map(k => m.get(k)?.abandono ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, fmtEtiqueta: fPctE },
-            ...metasServicio(ks.length, ar)
+            conMeta('atencion', '% Atención', { data: ks.map(k => m.get(k)?.atencion ?? null), backgroundColor: COLOR.azul, borderRadius: 4, fmtEtiqueta: fPctE }),
+            ...(verNS('15') ? [conMeta('servicio', '% Servicio 15 s', { data: ks.map(k => m.get(k)?.servicio ?? null), backgroundColor: COLOR.verde, borderRadius: 4, fmtEtiqueta: fPctE })] : []),
+            ...(verNS('20') ? [conMeta('servicio20', '% Servicio 20 s', { data: ks.map(k => m20.get(k)?.servicio20 ?? null), backgroundColor: COLOR.teal, borderRadius: 4, fmtEtiqueta: fPctE })] : []),
+            conMeta('abandono', '% Abandono', { data: ks.map(k => m.get(k)?.abandono ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, fmtEtiqueta: fPctE, colorMeta: '#7a1d10' })
         ] },
         options: { layout: { padding: { top: 24 } }, interaction: { mode: 'index', intersect: false }, datasets: { bar: { categoryPercentage: .8, barPercentage: .94 } },
             scales: { x: { grid: { display: false }, ticks: { font: { size: 14, weight: '600' } } }, y: ejePct({ max: 1.05, ticks: { callback: v => v <= 1 ? Math.round(v * 100) + '%' : '' } }) },
-            plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => `${c.dataset.label}: ${fPct(c.parsed.y)}`,
+            plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => `${c.dataset.nombre || c.dataset.label}: ${fPct(c.parsed.y)}${typeof c.dataset.meta === 'number' ? ` (meta ${fPct(c.dataset.meta, 0)})` : ''}`,
                 afterBody: it => { const x = m.get(ks[it[0].dataIndex]); return x ? [`Entrantes: ${fInt(x.tot)} · Atendidas: ${fInt(x.at)} · Abandonadas: ${fInt(x.aband)}`] : []; } } } } }
     });
 }
