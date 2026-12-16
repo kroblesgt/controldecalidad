@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -265,7 +265,7 @@ export async function productividad(el, ctx) {
             ${card('Tendencia del equipo', `Llamadas por hora y TMO por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTend', 'lg'))}
         </div>
         ${card('Distribución del tiempo', 'Cómo se reparte el tiempo de login de cada asesor (los 25 con más horas)', `<div class="chart-box" style="height:${Math.max(320, Math.min(filas.length, 25) * 28 + 70)}px"><canvas id="gDist"></canvas></div>`)}
-        ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>', `<span class="seg" id="pVista"><button data-v="llam" class="on">Llamadas</button><button data-v="horas">Tiempos (horas)</button><button data-v="pct">Tiempos (% del login)</button></span>`)}`;
+        ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>', '<button class="btn sm" id="pCols"></button>')}`;
     const orden = [...filas].filter(f => f.llamE + f.llamS > 0).sort((a, b) => b.llam - a.llam).slice(0, 40);
     grafica(document.getElementById('gAse'), {
         type: 'bar', data: { labels: orden.map(f => f.nombre), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#93c5fd' }] },
@@ -289,52 +289,55 @@ export async function productividad(el, ctx) {
         options: { indexAxis: 'y', scales: { x: { stacked: true, ...ejePct() }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } } },
             plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.x)} · ${fHM(c.parsed.x * dist[c.dataIndex].login)}` } } } }
     });
-    const nom = { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre };
-    const COLS = {
-        llam: [nom,
-            { k: 'dias', lbl: 'Días', cls: 'r', fmt: fInt },
-            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM, titulo: 'Horas de login en el periodo' },
-            { k: 'llam', lbl: 'Entrantes', cls: 'r', fmt: fInt, titulo: 'Llamadas entrantes conectadas' },
-            { k: 'llamS', lbl: 'Salientes', cls: 'r', fmt: fInt, titulo: 'Llamadas salientes conectadas' },
-            { k: 'noConS', lbl: 'Salientes no conectadas', cls: 'r', fmt: fInt },
-            { k: 'perdE', lbl: 'Perdidas entrantes', cls: 'r', fmt: fInt, titulo: 'Entrantes que sonaron y no se contestaron (ringing)' },
-            { k: 'perdS', lbl: 'Perdidas salientes', cls: 'r', fmt: fInt },
-            { k: 'lph', lbl: 'Llam./hora', cls: 'r', fmt: v => fDec(v, 2), est: f => estado('lph', f.lph, f.area), titulo: 'Llamadas ÷ (login − almuerzo − coaching)' },
-            { k: 'tmo', lbl: 'TMO', cls: 'r', fmt: fMS, est: f => estado('tmo', f.tmo, f.area), titulo: 'Conversación entrante ÷ llamadas entrantes, promedio de los días' },
-            { k: 'convProm', lbl: 'Conv. entrante', cls: 'r', fmt: fMS, titulo: 'Conversación entrante por llamada' },
-            { k: 'convSProm', lbl: 'Conv. saliente', cls: 'r', fmt: fMS, titulo: 'Conversación saliente por llamada' },
-            { k: 'holdProm', lbl: 'Hold', cls: 'r', fmt: fMS, titulo: 'Hold entrante por llamada' },
-            { k: 'acwProm', lbl: 'Postview', cls: 'r', fmt: fMS, titulo: 'Postview CRM por llamada entrante' }],
-        horas: [nom,
-            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM },
-            { k: 'convE', lbl: 'Conv. entrante', cls: 'r', fmt: fHM }, { k: 'convS', lbl: 'Conv. saliente', cls: 'r', fmt: fHM },
-            { k: 'ocio', lbl: 'Ocio', cls: 'r', fmt: fHM }, { k: 'admin', lbl: 'Administrativo', cls: 'r', fmt: fHM },
-            { k: 'almuerzo', lbl: 'Almuerzo', cls: 'r', fmt: fHM }, { k: 'bano', lbl: 'Baño', cls: 'r', fmt: fHM },
-            { k: 'descanso', lbl: 'Descanso', cls: 'r', fmt: fHM }, { k: 'coaching', lbl: 'Coaching', cls: 'r', fmt: fHM },
-            { k: 'testear', lbl: 'Testear', cls: 'r', fmt: fHM },
-            { k: 'rrss1', lbl: 'RRSS (chats activos)', cls: 'r', fmt: fHM }, { k: 'rrss2', lbl: 'RRSS (nuevos + activos)', cls: 'r', fmt: fHM },
-            { k: 'marcado', lbl: 'Marcado', cls: 'r', fmt: fHM }, { k: 'preview', lbl: 'Preview CRM', cls: 'r', fmt: fHM },
-            { k: 'postview', lbl: 'Postview CRM', cls: 'r', fmt: fHM }, { k: 'otrosCrm', lbl: 'Otros CRM', cls: 'r', fmt: fHM },
-            { k: 'holdE', lbl: 'Hold entrante', cls: 'r', fmt: fHM }, { k: 'holdS', lbl: 'Hold saliente', cls: 'r', fmt: fHM }],
-        pct: [nom,
-            { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM },
-            { k: 'pConv', lbl: '% Conversación', cls: 'r', fmt: fPct }, { k: 'pOcio', lbl: '% Ocio', cls: 'r', fmt: fPct, est: f => estado('pOcio', f.pOcio, f.area) },
-            { k: 'pAdmin', lbl: '% Administrativo', cls: 'r', fmt: fPct }, { k: 'pAlm', lbl: '% Almuerzo', cls: 'r', fmt: fPct },
-            { k: 'pBano', lbl: '% Baño', cls: 'r', fmt: fPct }, { k: 'pDesc', lbl: '% Descanso', cls: 'r', fmt: fPct },
-            { k: 'pCoach', lbl: '% Coaching', cls: 'r', fmt: fPct }, { k: 'pTest', lbl: '% Testear', cls: 'r', fmt: fPct },
-            { k: 'pRrss', lbl: '% Redes sociales', cls: 'r', fmt: fPct }, { k: 'pCrm', lbl: '% CRM y marcado', cls: 'r', fmt: fPct },
-            { k: 'pHold', lbl: '% Hold', cls: 'r', fmt: fPct },
-            { k: 'almDia', lbl: 'Almuerzo/día', cls: 'r', fmt: fHM, titulo: 'Promedio de los días con almuerzo' },
-            { k: 'descDia', lbl: 'Break/día', cls: 'r', fmt: fMS, titulo: 'Promedio de los días con break' }]
-    };
-    const pintarTabla = (v) => tabla(document.getElementById('tAse'), COLS[v], {
-        filas, orden: { k: v === 'llam' ? 'llam' : 'login', dir: -1 }, buscar: ['nombre'], exportar: 'Productividad por asesor', hoja: 'Productividad',
+    // Todas las columnas de la base, de las más usadas a las menos usadas
+    const COLS = [
+        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+        { k: 'login', lbl: 'Login', cls: 'r', fmt: fHM, titulo: 'Horas de login en el periodo' },
+        { k: 'llam', lbl: 'Entrantes', cls: 'r', fmt: fInt, titulo: 'Llamadas entrantes conectadas' },
+        { k: 'lph', lbl: 'Llam./hora', cls: 'r', fmt: v => fDec(v, 2), est: f => estado('lph', f.lph, f.area), titulo: 'Llamadas ÷ (login − almuerzo − coaching)' },
+        { k: 'tmo', lbl: 'TMO', cls: 'r', fmt: fMS, est: f => estado('tmo', f.tmo, f.area), titulo: 'Conversación entrante ÷ llamadas entrantes, promedio de los días' },
+        { k: 'pOcio', lbl: '% Ocio', cls: 'r', fmt: fPct, est: f => estado('pOcio', f.pOcio, f.area) },
+        { k: 'llamS', lbl: 'Salientes', cls: 'r', fmt: fInt, titulo: 'Llamadas salientes conectadas' },
+        { k: 'perdE', lbl: 'Ringing entrantes', cls: 'r', fmt: fInt, titulo: 'Entrantes que sonaron y no se contestaron' },
+        { k: 'pAdmin', lbl: '% Administrativo', cls: 'r', fmt: fPct },
+        { k: 'pBano', lbl: '% Baño', cls: 'r', fmt: fPct },
+        { k: 'almDia', lbl: 'Almuerzo/día', cls: 'r', fmt: fHM, titulo: 'Promedio de los días con almuerzo' },
+        { k: 'descDia', lbl: 'Break/día', cls: 'r', fmt: fMS, titulo: 'Promedio de los días con break' },
+        { k: 'dias', lbl: 'Días', cls: 'r', fmt: fInt },
+        { k: 'convProm', lbl: 'Conv. entrante prom.', cls: 'r', fmt: fMS, titulo: 'Conversación entrante por llamada' },
+        { k: 'holdProm', lbl: 'Hold prom.', cls: 'r', fmt: fMS, titulo: 'Hold entrante por llamada' },
+        { k: 'acwProm', lbl: 'Postview prom.', cls: 'r', fmt: fMS, titulo: 'Postview CRM por llamada entrante' },
+        { k: 'pCoach', lbl: '% Coaching', cls: 'r', fmt: fPct },
+        { k: 'noConS', lbl: 'Salientes no conectadas', cls: 'r', fmt: fInt },
+        { k: 'convSProm', lbl: 'Conv. saliente prom.', cls: 'r', fmt: fMS, titulo: 'Conversación saliente por llamada' },
+        { k: 'pConv', lbl: '% Conversación', cls: 'r', fmt: fPct },
+        { k: 'pDesc', lbl: '% Descanso', cls: 'r', fmt: fPct },
+        { k: 'pAlm', lbl: '% Almuerzo', cls: 'r', fmt: fPct },
+        { k: 'pRrss', lbl: '% Redes sociales', cls: 'r', fmt: fPct },
+        { k: 'pCrm', lbl: '% CRM y marcado', cls: 'r', fmt: fPct },
+        { k: 'pHold', lbl: '% Hold', cls: 'r', fmt: fPct },
+        { k: 'ocio', lbl: 'Ocio (h)', cls: 'r', fmt: fHM }, { k: 'admin', lbl: 'Administrativo (h)', cls: 'r', fmt: fHM },
+        { k: 'almuerzo', lbl: 'Almuerzo (h)', cls: 'r', fmt: fHM }, { k: 'bano', lbl: 'Baño (h)', cls: 'r', fmt: fHM },
+        { k: 'descanso', lbl: 'Descanso (h)', cls: 'r', fmt: fHM }, { k: 'coaching', lbl: 'Coaching (h)', cls: 'r', fmt: fHM },
+        { k: 'convE', lbl: 'Conv. entrante (h)', cls: 'r', fmt: fHM }, { k: 'convS', lbl: 'Conv. saliente (h)', cls: 'r', fmt: fHM },
+        { k: 'holdE', lbl: 'Hold entrante (h)', cls: 'r', fmt: fHM }, { k: 'holdS', lbl: 'Hold saliente (h)', cls: 'r', fmt: fHM },
+        { k: 'marcado', lbl: 'Marcado (h)', cls: 'r', fmt: fHM }, { k: 'postview', lbl: 'Postview CRM (h)', cls: 'r', fmt: fHM },
+        { k: 'preview', lbl: 'Preview CRM (h)', cls: 'r', fmt: fHM }, { k: 'otrosCrm', lbl: 'Otros CRM (h)', cls: 'r', fmt: fHM },
+        { k: 'rrss1', lbl: 'RRSS chats activos (h)', cls: 'r', fmt: fHM }, { k: 'rrss2', lbl: 'RRSS nuevos + activos (h)', cls: 'r', fmt: fHM },
+        { k: 'testear', lbl: 'Testear (h)', cls: 'r', fmt: fHM }, { k: 'pTest', lbl: '% Testear', cls: 'r', fmt: fPct },
+        { k: 'perdS', lbl: 'Ringing salientes', cls: 'r', fmt: fInt }
+    ];
+    const PRESETS_COL = [
+        { id: 'uso', lbl: 'Más usadas', ks: ['login', 'llam', 'lph', 'tmo', 'pOcio', 'llamS', 'perdE', 'pAdmin', 'pBano', 'almDia', 'descDia'] },
+        { id: 'llam', lbl: 'Llamadas', ks: ['dias', 'login', 'llam', 'llamS', 'noConS', 'perdE', 'perdS', 'lph', 'tmo', 'convProm', 'convSProm', 'holdProm', 'acwProm'] },
+        { id: 'horas', lbl: 'Tiempos en horas', ks: ['login', 'convE', 'convS', 'ocio', 'admin', 'almuerzo', 'bano', 'descanso', 'coaching', 'testear', 'rrss1', 'rrss2', 'marcado', 'preview', 'postview', 'otrosCrm', 'holdE', 'holdS'] },
+        { id: 'pct', lbl: 'Tiempos en %', ks: ['login', 'pConv', 'pOcio', 'pAdmin', 'pAlm', 'pBano', 'pDesc', 'pCoach', 'pTest', 'pRrss', 'pCrm', 'pHold', 'almDia', 'descDia'] }
+    ];
+    const pintarTabla = (cols) => tabla(document.getElementById('tAse'), cols, {
+        filas, orden: { k: cols.some(c => c.k === 'llam') ? 'llam' : 'login', dir: -1 }, buscar: ['nombre'], exportar: 'Productividad por asesor', hoja: 'Productividad',
         total: { nombre: 'Total del equipo', area: ctx.area, emp: null, ...T }, alClic: f => ficha(f.a, f.nombre, ctx)
     });
-    pintarTabla('llam');
-    document.querySelectorAll('#pVista button').forEach(b => b.onclick = () => {
-        document.querySelectorAll('#pVista button').forEach(x => x.classList.toggle('on', x === b)); pintarTabla(b.dataset.v);
-    });
+    pintarTabla(selectorColumnas(document.getElementById('pCols'), 'prod', COLS, PRESETS_COL, pintarTabla));
 }
 
 // =====================================================================
@@ -848,7 +851,8 @@ function detalleAdh(f, rows, tol) {
 export const SUB_TXT = ['Atendida', 'Sonó sin contestar', 'Abandonada en cola', 'Abandonada', 'Marcando'];
 export const COLA_TXT = { 2: 'Oficinas Centrales', 3: 'Transporte', 4: 'E-Commerce', 5: 'Servicio Técnico', 6: 'Teki', 11: 'Viajes MAX' };
 const FILTROS_DET = [
-    ['todas', 'Todas'], ['at', 'Atendidas'], ['noat', 'No atendidas'], ['recl', 'Con reclamo'], ['rec', 'Con recontacto'],
+    ['todas', 'Todas'], ['ent', 'Entrantes'], ['at', 'Entrantes atendidas'], ['noat', 'Entrantes no atendidas'], ['ring', 'Ringing (sonó sin contestar)'],
+    ['sal', 'Salientes'], ['salc', 'Salientes conectadas'], ['salnc', 'Salientes no conectadas'], ['recl', 'Con reclamo'], ['rec', 'Con recontacto'],
     ['enc', 'Con encuesta'], ['det', 'Detractores (1-6)'], ['nofrc', 'No resuelto (PRE2)'], ['nota', 'Con nota Sento'], ['notabaja', 'Nota Sento menor a la meta']
 ];
 export async function detalle(el, ctx) {
@@ -863,15 +867,18 @@ export async function detalle(el, ctx) {
     const metaNota = meta('nota', ctx.area) ?? 95;
     for (const r of rows) { r.p1 = r.nps >= 0 ? Math.floor(r.nps / 10) : 0; r.p2 = r.nps >= 0 ? r.nps % 10 : 0; r.fh = `${r.fecha} ${String(Math.floor(r.t / 3600)).padStart(2, '0')}:${String(Math.floor(r.t % 3600 / 60)).padStart(2, '0')}:${String(r.t % 60).padStart(2, '0')}`; r.motivo = motivoDe(r.mot); }
     const cumple = {
-        todas: () => true, at: r => r.sub === 0, noat: r => r.sub !== 0, recl: r => r.recl, rec: r => r.rec === 1, enc: r => r.p1 || r.p2,
+        todas: () => true, ent: r => r.dir !== 1, at: r => r.dir !== 1 && r.sub === 0, noat: r => r.dir !== 1 && r.sub !== 0, ring: r => r.dir !== 1 && r.sub === 1,
+        sal: r => r.dir === 1, salc: r => r.dir === 1 && r.sub === 0, salnc: r => r.dir === 1 && r.sub !== 0, recl: r => r.recl, rec: r => r.rec === 1, enc: r => r.p1 || r.p2,
         det: r => r.p1 && r.p1 < 7, nofrc: r => r.p2 === 2, nota: r => r.nota >= 0, notabaja: r => r.nota >= 0 && r.nota < metaNota
     };
     // Una llamada puede tener varios tramos (sonó con un asesor y la tomó otro): se cuentan llamadas únicas
-    const at = rows.filter(r => r.sub === 0), unicas = (fn) => new Set(rows.filter(fn).map(r => r.id)).size;
+    const at = rows.filter(r => r.dir !== 1 && r.sub === 0), unicas = (fn) => new Set(rows.filter(fn).map(r => r.id)).size;
+    const nSal = rows.filter(r => r.dir === 1).length, nSalC = rows.filter(r => r.dir === 1 && r.sub === 0).length;
     el.innerHTML = `
         ${recorte ? notaCruces(`El detalle se muestra para un máximo de 31 días: del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}.`) : ''}
         <div class="grid k4">
-            ${kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: unicas(() => true), nota: `${fInt(unicas(r => r.sub === 0))} atendidas · ${fInt(rows.length)} tramos` })}
+            ${kpi({ lbl: 'Llamadas entrantes', icon: 'fa-phone', valor: unicas(r => r.dir !== 1), nota: `${fInt(unicas(r => r.dir !== 1 && r.sub === 0))} atendidas · ${fInt(rows.filter(r => r.dir !== 1 && r.sub === 1).length)} ringing` })}
+            ${kpi({ lbl: 'Llamadas salientes', icon: 'fa-phone-volume', valor: nSal, nota: `${fInt(nSalC)} conectadas` })}
             ${kpi({ lbl: 'Con tipificación', icon: 'fa-tags', valor: at.filter(r => r.mot >= 0 && !esSistema(r.mot)).length, nota: `${fInt(at.filter(r => r.recl).length)} reclamos` })}
             ${kpi({ lbl: 'Con encuesta', icon: 'fa-face-smile', valor: unicas(r => r.p1 || r.p2), nota: `${fInt(unicas(r => r.p1 && r.p1 < 7))} detractores` })}
             ${kpi({ lbl: 'Con nota de Sento', icon: 'fa-star-half-stroke', valor: unicas(r => r.nota >= 0), nota: `${fInt(at.filter(r => r.rec === 1).length)} con recontacto` })}
@@ -889,8 +896,10 @@ export async function detalle(el, ctx) {
         { k: 'id', lbl: 'ID llamada' },
         { k: 'ani', lbl: 'Teléfono' },
         { k: 'nombre', lbl: 'Asesor', html: f => esc(f.nombre || '—'), exp: f => f.nombre },
-        { k: 'cola', lbl: 'Cola', html: f => esc(COLA_TXT[f.cola] || `Cola ${f.cola}`), exp: f => COLA_TXT[f.cola] || f.cola },
-        { k: 'sub', lbl: 'Estado', html: f => f.sub === 0 ? 'Atendida' : chipEst('bad', SUB_TXT[f.sub] || '—'), exp: f => SUB_TXT[f.sub] },
+        { k: 'cola', lbl: 'Cola', html: f => f.dir === 1 && !f.cola ? '—' : esc(COLA_TXT[f.cola] || `Cola ${f.cola}`), exp: f => f.dir === 1 && !f.cola ? '' : COLA_TXT[f.cola] || f.cola },
+        { k: 'dir', lbl: 'Tipo', html: f => f.dir === 1 ? 'Saliente' : 'Entrante', exp: f => f.dir === 1 ? 'Saliente' : 'Entrante' },
+        { k: 'sub', lbl: 'Estado', html: f => f.dir === 1 ? (f.sub === 0 ? 'Conectada' : chipEst('warn', 'No conectada')) : f.sub === 0 ? 'Atendida' : chipEst('bad', SUB_TXT[f.sub] || '—'),
+            exp: f => f.dir === 1 ? (f.sub === 0 ? 'Conectada' : 'No conectada') : SUB_TXT[f.sub] },
         { k: 'dur', lbl: 'Duración', cls: 'r', fmt: fMS },
         { k: 'motivo', lbl: 'Motivo', html: f => `<span style="white-space:normal">${esc(f.mot >= 0 ? f.motivo.split(' › ').slice(-1)[0] : '—')}</span>${f.recl ? ' ' + chipEst('bad', 'Reclamo') : ''}`, exp: f => f.mot >= 0 ? f.motivo : '' },
         { k: 'p1', lbl: 'NPS', cls: 'c', html: f => f.p1 ? chipEst(f.p1 >= 9 ? 'ok' : f.p1 >= 7 ? 'warn' : 'bad', String(f.p1)) : '—', exp: f => f.p1 || null },
@@ -926,4 +935,73 @@ function fichaLlamada(f, rows) {
             ${hist.map(r => `<tr style="${r.id === f.id ? 'background:#eef4ff' : ''}"><td>${fCorta(r.fecha)} ${hms(r.t)}</td><td>${esc(r.nombre || '—')}</td><td>${esc(SUB_TXT[r.sub] || '')}</td><td style="white-space:normal">${esc(r.mot >= 0 ? motivoDe(r.mot).split(' › ').slice(-1)[0] : '—')}</td><td class="c">${r.p1 || '—'}</td><td class="c">${r.nota >= 0 ? r.nota : '—'}</td></tr>`).join('')}
             </tbody></table></div>` : ''}`
     });
+}
+
+// =====================================================================
+// LLAMADAS POR AGENTE (base «Llamadas por agente»: entrantes, ringing, dialing y salientes)
+// =====================================================================
+export async function llamadasAgente(el, ctx) {
+    if (!hayParticiones('llam')) { el.innerHTML = sinDatos('llamadas por agente (sincroniza Llamadas por agente)'); return; }
+    const [a0, a1] = periodoAnterior(ctx.desde, ctx.hasta), o = opts(ctx);
+    const [rows, prev] = await Promise.all([Datos.filas('llam', ctx.desde, ctx.hasta, o), Datos.filas('llam', a0, a1, o)]);
+    if (!ctx.vigente()) return;
+    if (!rows.length) { el.innerHTML = sinPeriodo(); return; }
+    const A = Agg.llam(rows), P = Agg.llam(prev);
+    const sinSal = !rows.some(r => r.salC !== undefined);
+    const ases = porAsesor(rows, Agg.llam).filter(f => f.total > 0);
+    el.innerHTML = `
+        ${sinSal ? '<div class="alert warn"><i class="fas fa-rotate"></i><div>Para ver salientes y dialing, vuelve a sincronizar en <a href="#/fuentes">Fuentes de datos</a>.</div></div>' : ''}
+        <div class="grid k4">
+            ${kpi({ lbl: 'Entrantes atendidas', icon: 'fa-phone', valor: A.at, anterior: P.at || null, nota: `Duración promedio ${fMS(A.durProm)}` })}
+            ${kpi({ lbl: 'Ringing (sonó sin contestar)', icon: 'fa-bell', valor: A.perd, anterior: P.perd || null, mejor: -1, nota: `${fPct(A.pRing)} de las que le sonaron al asesor` })}
+            ${kpi({ lbl: 'Salientes conectadas', icon: 'fa-phone-volume', valor: A.salC, anterior: P.salC || null, nota: `${fPct(A.pCont)} de ${fInt(A.salT)} marcadas · ${fMS(A.durSProm)} promedio` })}
+            ${kpi({ lbl: 'Salientes no conectadas', icon: 'fa-phone-slash', valor: A.salNC, anterior: P.salNC || null, mejor: -1, nota: `${fInt(A.salInt)} a extensiones o números cortos${A.dial ? ` · ${fInt(A.dial)} en dialing` : ''}` })}
+        </div>
+        <div class="grid c2">
+            ${card('Entrantes por asesor', 'Atendidas y ringing (le sonó y no contestó)', `<div class="chart-box" style="height:${Math.max(300, Math.min(ases.length, 30) * 26 + 60)}px"><canvas id="gLaE"></canvas></div>`)}
+            ${card('Salientes por asesor', 'Conectadas y no conectadas', `<div class="chart-box" style="height:${Math.max(300, Math.min(ases.length, 30) * 26 + 60)}px"><canvas id="gLaS"></canvas></div>`)}
+        </div>
+        ${card('Ringing por periodo', `Llamadas que le sonaron a un asesor y no contestó, por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gLaR'))}
+        ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha', '<div id="tLa"></div>', '<button class="btn sm" id="laCols"></button>')}`;
+    const top = (k) => [...ases].sort((a, b) => b[k] - a[k]).slice(0, 30);
+    const barras = (id, lista, sets) => grafica(document.getElementById(id), {
+        type: 'bar', data: { labels: lista.map(f => f.nombre), datasets: sets.map(([k, l, c]) => ({ label: l, data: lista.map(f => f[k] || 0), backgroundColor: c })) },
+        options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } } },
+            interaction: { mode: 'index', intersect: false } }
+    });
+    barras('gLaE', top('at'), [['at', 'Atendidas', COLOR.azul], ['perd', 'Ringing', COLOR.rojo]]);
+    barras('gLaS', top('salT'), [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#9aa8bd']]);
+    const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.llam);
+    grafica(document.getElementById('gLaR'), {
+        type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
+            { type: 'bar', label: 'Ringing', data: ks.map(k => m.get(k)?.perd ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, yAxisID: 'y', order: 2 },
+            { type: 'line', label: '% Ringing', data: ks.map(k => m.get(k)?.pRing ?? null), borderColor: COLOR.azulOsc, backgroundColor: COLOR.azulOsc, yAxisID: 'y2', tension: .3, pointRadius: 3, order: 1, etiquetas: false,
+                fmtEtiqueta: v => `${(Math.round(v * 1000) / 10).toLocaleString('es-GT')}%` }
+        ] },
+        options: { interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true }, y2: { position: 'right', ...ejePct({ max: undefined }), grid: { drawOnChartArea: false } } },
+            plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y2' ? `% Ringing: ${fPct(c.parsed.y)}` : `Ringing: ${fInt(c.parsed.y)}` } } } }
+    });
+    const COLS = [
+        { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+        { k: 'at', lbl: 'Entrantes atendidas', cls: 'r', fmt: fInt },
+        { k: 'perd', lbl: 'Ringing', cls: 'r', fmt: fInt, titulo: 'Le sonó y no contestó' },
+        { k: 'pRing', lbl: '% Ringing', cls: 'r', fmt: fPct, titulo: 'Ringing ÷ (atendidas + ringing)' },
+        { k: 'salC', lbl: 'Salientes conectadas', cls: 'r', fmt: fInt },
+        { k: 'salNC', lbl: 'Salientes no conectadas', cls: 'r', fmt: fInt },
+        { k: 'pCont', lbl: '% Contactabilidad', cls: 'r', fmt: fPct, titulo: 'Salientes conectadas ÷ salientes marcadas (sin extensiones)' },
+        { k: 'durProm', lbl: 'Duración entrante', cls: 'r', fmt: fMS },
+        { k: 'durSProm', lbl: 'Duración saliente', cls: 'r', fmt: fMS },
+        { k: 'salT', lbl: 'Salientes marcadas', cls: 'r', fmt: fInt },
+        { k: 'salInt', lbl: 'A extensiones o números cortos', cls: 'r', fmt: fInt },
+        { k: 'dial', lbl: 'Dialing', cls: 'r', fmt: fInt },
+        { k: 'total', lbl: 'Total de registros', cls: 'r', fmt: fInt }
+    ];
+    const PRE = [
+        { id: 'uso', lbl: 'Más usadas', ks: ['at', 'perd', 'pRing', 'salC', 'salNC', 'pCont', 'durProm'] },
+        { id: 'ent', lbl: 'Entrantes', ks: ['at', 'perd', 'pRing', 'dial', 'durProm'] },
+        { id: 'sal', lbl: 'Salientes', ks: ['salT', 'salC', 'salNC', 'pCont', 'durSProm', 'salInt'] }
+    ];
+    const pintar = (cols) => tabla(document.getElementById('tLa'), cols, { filas: ases, orden: { k: 'at', dir: -1 }, buscar: ['nombre'], exportar: 'Llamadas por agente', hoja: 'Llamadas',
+        total: { nombre: 'Total', ...A }, alClic: f => ficha(f.a, f.nombre, ctx) });
+    pintar(selectorColumnas(document.getElementById('laCols'), 'llamAgente', COLS, PRE, pintar));
 }

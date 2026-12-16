@@ -111,7 +111,7 @@ service cloud.firestore {
       allow write: if sincroniza();
     }
     match /llam/{id} {
-      allow read: if (puede('tipif') || puede('desempeno')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
+      allow read: if (puede('tipif') || puede('desempeno') || puede('productividad')) && areaOk(resource.data.area) && empresaOk(resource.data.emp);
       allow write: if sincroniza();
     }
     match /adh/{id} {

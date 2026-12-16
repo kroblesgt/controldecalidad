@@ -167,6 +167,7 @@ export const MODULOS = [
     { id: 'calidad', nombre: 'Notas de calidad', icon: 'fa-star-half-stroke', grupo: 'Análisis', permiso: 'notas' },
     { id: 'nps', nombre: 'NPS y FRC', icon: 'fa-face-smile', grupo: 'Análisis', permiso: 'nps' },
     { id: 'desempeno', nombre: 'Desempeño por asesor', icon: 'fa-user-check', grupo: 'Análisis', permiso: 'desempeno' },
+    { id: 'llamadasAgente', nombre: 'Llamadas por agente', icon: 'fa-headset', grupo: 'Cruces', permiso: 'productividad' },
     { id: 'tipificaciones', nombre: 'Tipificaciones y reclamos', icon: 'fa-tags', grupo: 'Cruces', permiso: 'tipif' },
     { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Cruces', permiso: 'tipif' },
     { id: 'adherencia', nombre: 'Adherencia al horario', icon: 'fa-user-clock', grupo: 'Cruces', permiso: 'adherencia' },
@@ -304,8 +305,10 @@ export const Agg = {
     notas(rows) { const t = sumar(rows, ['suma', 'n']); return { ...t, nota: t.n ? t.suma / t.n : null }; },
     /** Llamadas por asesor (cruce): atendidas, recontactos y tipificación */
     llam(rows) {
-        const t = sumar(rows, ['at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur']);
-        return { ...t, frcReal: t.ev ? 1 - t.rec / t.ev : null, pRec: t.ev ? t.rec / t.ev : null, pTip: t.at ? t.tip / t.at : null, pRecl: t.at ? t.recl / t.at : null, durProm: t.at ? t.dur / t.at : null };
+        const t = sumar(rows, ['at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS']);
+        const salT = t.salC + t.salNC;
+        return { ...t, salT, salTodas: salT + t.salInt, pCont: salT ? t.salC / salT : null, pRing: (t.at + t.perd) ? t.perd / (t.at + t.perd) : null,
+            durSProm: t.salC ? t.durS / t.salC : null, total: t.at + t.perd + t.dial + salT + t.salInt, frcReal: t.ev ? 1 - t.rec / t.ev : null, pRec: t.ev ? t.rec / t.ev : null, pTip: t.at ? t.tip / t.at : null, pRecl: t.at ? t.recl / t.at : null, durProm: t.at ? t.dur / t.at : null };
     },
     /** Motivos por área (cruce) */
     tipa(rows) {
@@ -555,6 +558,43 @@ export async function cargarXlsx() {
     await xlsxCargado;
     return window.XLSX;
 }
+/**
+ * Selector de columnas para una tabla. cols: [{ k, lbl, ... }] en orden de uso (las más usadas primero).
+ * presets: [{ id, lbl, ks: [claves] }]; el primero es el de siempre. Guarda la elección en este navegador.
+ * Devuelve las columnas elegidas y llama a alCambiar(cols) cuando cambian.
+ */
+export function selectorColumnas(boton, clave, cols, presets, alCambiar) {
+    const lsK = `metricas.cols.${clave}.${S.user?.uid || ''}`;
+    const todas = cols.map(c => c.k);
+    let sel = lsGet(lsK, null); if (!Array.isArray(sel) || !sel.length) sel = presets[0].ks;
+    sel = sel.filter(k => todas.includes(k));
+    const elegidas = () => cols.filter((c, i) => i === 0 || sel.includes(c.k));
+    const pintarBoton = () => { boton.innerHTML = `<i class="fas fa-table-columns"></i> Columnas <span class="chip blue">${sel.length}</span>`; };
+    pintarBoton();
+    boton.onclick = (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.colsel').forEach(x => x.remove());
+        const pan = document.createElement('div'); pan.className = 'colsel';
+        const pintar = () => {
+            pan.innerHTML = `<div class="colsel-h"><b>Columnas a mostrar</b><button class="btn ghost sm" data-x aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>
+                <div class="colsel-p">${presets.map(p => `<button class="btn sm" data-p="${p.id}">${esc(p.lbl)}</button>`).join('')}<button class="btn sm" data-p="*">Todas</button></div>
+                <p class="muted" style="font-size:12.5px;margin:0 0 6px">Ordenadas de las más usadas a las menos usadas.</p>
+                <div class="colsel-l">${cols.slice(1).map(c => `<label class="check"><input type="checkbox" value="${c.k}" ${sel.includes(c.k) ? 'checked' : ''}> ${esc(c.lbl)}</label>`).join('')}</div>`;
+            pan.querySelector('[data-x]').onclick = () => pan.remove();
+            pan.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { sel = b.dataset.p === '*' ? todas.slice(1) : presets.find(p => p.id === b.dataset.p).ks.filter(k => todas.includes(k)); aplicar(); pintar(); });
+            pan.querySelectorAll('input').forEach(i => i.onchange = () => { sel = todas.filter(k => k === i.value ? i.checked : sel.includes(k)); if (!sel.length) { i.checked = true; sel = [i.value]; } aplicar(); });
+        };
+        const aplicar = () => { lsSet(lsK, sel); pintarBoton(); alCambiar(elegidas()); };
+        pintar();
+        document.body.appendChild(pan);
+        const r = boton.getBoundingClientRect();
+        if (window.innerWidth > 760) { pan.style.top = (r.bottom + window.scrollY + 6) + 'px'; pan.style.left = Math.max(12, Math.min(r.right - 340, window.innerWidth - 352)) + 'px'; }
+        const fuera = (ev) => { if (!pan.contains(ev.target) && ev.target !== boton) { pan.remove(); document.removeEventListener('click', fuera); } };
+        setTimeout(() => document.addEventListener('click', fuera), 0);
+    };
+    return elegidas();
+}
+
 export async function exportarExcel(nombre, hojas) {
     try {
         const XLSX = await cargarXlsx(), wb = XLSX.utils.book_new();

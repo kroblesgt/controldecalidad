@@ -304,7 +304,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 5;
+export const VERSION_DATOS = 6;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
@@ -676,7 +676,7 @@ export async function leerTipif(file, op = {}) {
 export async function leerLlamadas(file, op = {}, ctx = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['Base'], n => /base/i.test(n)) || libro.sheetNames[0];
-    const L = { id: [], f: [], t: [], ini: [], fin: [], a: [], ani: [], cola: [], sub: [], dur: [], mot: [], recl: [], nps: [], nota: [], rec: [] };
+    const L = { id: [], f: [], t: [], ini: [], fin: [], a: [], ani: [], cola: [], sub: [], dur: [], mot: [], recl: [], nps: [], nota: [], rec: [], dir: [] };
     const asesores = new Map(), usadas = new Set(); let C = null, filas = 0, maxAbs = 0;
     const T = ctx.tipif, N = ctx.nps, S = ctx.notas;
     const SUB = { agent: 0, ringing: 1, queued: 2, '': 3, dialing: 4 };
@@ -687,22 +687,24 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
                 ini: columna(H, 'INICIO'), fin: columna(H, 'FIN'), dur: columna(H, 'DURACION_AGENTE'), dir: columna(H, 'DIRECCION') };
             exigir(C, hoja); return;
         }
-        if (norm(r[C.dir]) !== 'entrante') return;
+        // Entrantes y salientes (las salientes solo cuentan por asesor; recontactos y motivos son de las entrantes)
+        const dir = norm(r[C.dir]) === 'entrante' ? 0 : norm(r[C.dir]) === 'saliente' ? 1 : -1;
+        if (dir < 0) return;
         const a0 = fechaHora(r[C.ini]); if (!a0) return;
-        filas++;
+        if (dir === 0) filas++;
         const id = String(r[C.id] ?? '').trim(), ag = idDe(r[C.us]) || '', ani = soloDigitos(r[C.ani]), cola = num(r[C.cola]);
         const sub = SUB[norm(r[C.sub])] ?? 3;
         const ini = absoluto(a0), fh = fechaHora(r[C.fin]), fin = fh ? absoluto(fh) : ini;
-        if (ini > maxAbs) maxAbs = ini;
+        if (dir === 0 && ini > maxAbs) maxAbs = ini;
         let nota = -1;
-        if (S && ag && ani) {
+        if (S && ag && ani && dir === 0) {
             const l = S.porLlamada.get(`${ag}|${ani}|${a0.f.replace(/-/g, '')}`);
             if (l) for (let j = 0; j < l.length; j++) { const kk = `${ag}|${ani}|${a0.f}|${j}`; if (!usadas.has(kk) && Math.abs(l[j][0] - a0.s) <= 600) { usadas.add(kk); nota = l[j][1]; break; } }
         }
         L.id.push(id); L.f.push(a0.f); L.t.push(a0.s); L.ini.push(ini); L.fin.push(fin); L.a.push(ag); L.ani.push(ani); L.cola.push(cola); L.sub.push(sub);
         L.dur.push(num(r[C.dur])); L.mot.push(T?.porLlamada.get(id) ?? -1); L.recl.push(T?.reclamos.has(id) ? 1 : 0);
-        L.nps.push(N?.porLlamada.get(id) ?? -1); L.nota.push(nota); L.rec.push(-1);
-        if (ag) {
+        L.nps.push(N?.porLlamada.get(id) ?? -1); L.nota.push(nota); L.rec.push(-1); L.dir.push(dir);
+        if (ag && dir === 0) {
             const o = asesores.get(ag) || { nombre: nombreDe(r[C.us]), colas: {} };
             if (sub === 0 && COLA_NOMBRE[cola]) o.colas[COLA_NOMBRE[cola]] = (o.colas[COLA_NOMBRE[cola]] || 0) + 1;
             asesores.set(ag, o);
@@ -712,8 +714,8 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
     // Recontactos
     // (se excluyen números con más de 50 entrantes en la base: conmutadores, tiendas, números internos)
     const SIETE = 7 * 86400, orden = [], frec = new Map();
-    for (const x of L.ani) frec.set(x, (frec.get(x) || 0) + 1);
-    for (let i = 0; i < L.id.length; i++) if (L.ani[i].length >= 8 && frec.get(L.ani[i]) <= 50) orden.push(i);
+    for (let i = 0; i < L.id.length; i++) if (L.dir[i] === 0) frec.set(L.ani[i], (frec.get(L.ani[i]) || 0) + 1);
+    for (let i = 0; i < L.id.length; i++) if (L.dir[i] === 0 && L.ani[i].length >= 8 && frec.get(L.ani[i]) <= 50) orden.push(i);
     orden.sort((x, y) => L.ani[x] < L.ani[y] ? -1 : L.ani[x] > L.ani[y] ? 1 : L.ini[x] - L.ini[y]);
     for (let k = 0; k < orden.length; k++) {
         const i = orden[k]; if (L.sub[i] !== 0) continue;
@@ -728,14 +730,16 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
         L.rec[i] = r;
     }
     const sentoTotal = S ? [...S.porLlamada.values()].reduce((x, l) => x + l.length, 0) : 0;
-    return { fuente: 'llamadas', L, asesores, filas, cruce: { tipif: L.mot.filter(x => x >= 0).length, nps: L.nps.filter(x => x >= 0).length, notas: L.nota.filter(x => x >= 0).length, sentoTotal } };
+    const ent = (i) => L.dir[i] === 0;
+    return { fuente: 'llamadas', L, asesores, filas, salientes: L.dir.filter(d => d === 1).length,
+        cruce: { tipif: L.mot.filter((x, i) => x >= 0 && ent(i)).length, nps: L.nps.filter((x, i) => x >= 0 && ent(i)).length, notas: L.nota.filter(x => x >= 0).length, sentoTotal } };
 }
 
 /**
  * Arma los conjuntos cruzados: det (detalle por llamada), llam (por asesor y día), tipa (por área, día y motivo)
  * y adh (adherencia al horario). snaps: [{ desde, asesores: { id: dias[7] } }] ordenados por fecha.
  */
-export function cruzar(lect, snaps = []) {
+export function cruzar(lect, snaps = [], areaAsesor = () => 'otras') {
     const out = { det: [], llam: [], tipa: [], adh: [] };
     const ll = lect.llamadas;
     if (ll) {
@@ -743,13 +747,25 @@ export function cruzar(lect, snaps = []) {
         // Cierres automáticos del sistema (p. ej. TimeoutCategorization): no cuentan como tipificadas por el asesor
         const sistema = new Set((lect.tipif?.motivos || []).map((m, i) => /^resoluciones de sistema/.test(norm(m)) ? i : -1).filter(i => i >= 0));
         for (let i = 0; i < L.id.length; i++) {
-            const area = areaCola(L.cola[i]), f = L.f[i];
-            out.det.push({ f, area, a: L.a[i], fila: [L.t[i], L.a[i], L.ani[i], L.cola[i], L.sub[i], L.dur[i], L.mot[i], L.recl[i], L.nps[i], L.nota[i], L.rec[i], L.id[i]] });
+            const f = L.f[i], sal = L.dir[i] === 1;
+            // Las salientes no tienen cola: se ubican en el área del asesor que llamó
+            const area = sal ? (L.a[i] ? areaAsesor(L.a[i]) : 'otras') : areaCola(L.cola[i]);
+            out.det.push({ f, area, a: L.a[i], fila: [L.t[i], L.a[i], L.ani[i], L.cola[i], L.sub[i], L.dur[i], L.mot[i], L.recl[i], L.nps[i], L.nota[i], L.rec[i], L.id[i], L.dir[i]] });
+            if (sal) {
+                // Por asesor: conectadas, no conectadas y llamadas a números cortos (extensiones o transferencias)
+                if (L.a[i]) {
+                    const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    if (L.ani[i].length < 8) v[9]++; else if (L.sub[i] === 0) { v[7]++; v[11] += L.dur[i]; } else v[8]++;
+                    porA.set(k, v);
+                }
+                continue;
+            }
             const p1 = L.nps[i] >= 0 ? Math.floor(L.nps[i] / 10) : 0, p2 = L.nps[i] >= 0 ? L.nps[i] % 10 : 0;
             if (L.a[i]) {
-                const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0];
+                const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
                 if (L.sub[i] === 0) { v[0]++; if (L.rec[i] >= 0) { v[1]++; v[2] += L.rec[i]; } if (L.mot[i] >= 0 && !sistema.has(L.mot[i])) v[3]++; v[4] += L.recl[i]; v[6] += L.dur[i]; }
                 else if (L.sub[i] === 1) v[5]++;
+                else if (L.sub[i] === 4) v[10]++;
                 porA.set(k, v);
             }
             if (L.sub[i] === 0) {
@@ -816,8 +832,8 @@ export const COLUMNAS = {
     notas: ['a', 'dia', 'suma', 'n'],
     nps: ['a', 'dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
     npsa: ['dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
-    det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id'],
-    llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur'],
+    det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id', 'dir'],
+    llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS'],
     tipa: ['dia', 'mot', 'n', 'ev', 'rec', 'p', 'ne', 'de', 'si', 'no', 'notaS', 'notaN', 'recl'],
     adh: ['a', 'dia', 'prog', 'entP', 'salP', 'ent', 'sal', 'tarde', 'antes', 'login', 'progS', 'admin', 'bano', 'alm', 'desc', 'coach', 'aus']
 };

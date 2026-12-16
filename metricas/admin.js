@@ -212,7 +212,7 @@ export async function sincronizarTodo(archivos, ui = () => {}) {
     ui('Cruzando las bases…', 64); await pausa();
     const regs = {};
     for (const id of ['colas', 'c20', 'prod', 'nps', 'notas']) if (lect[id]) Object.assign(regs, F.registrosDe(lect[id], cat, alias));
-    const cruces = F.cruzar({ llamadas: lect.llamadas, logs: lect.logs, tipif: lect.tipif }, snaps);
+    const cruces = F.cruzar({ llamadas: lect.llamadas, logs: lect.logs, tipif: lect.tipif }, snaps, (a) => cat.get(a)?.area || 'otras');
     if (lect.llamadas) { regs.det = cruces.det; regs.llam = cruces.llam; regs.tipa = cruces.tipa; }
     if (lect.logs && snaps.length) regs.adh = cruces.adh;
     if (lect.tipif) await setDoc(doc(db, 'config', 'dic'), { motivos: lect.tipif.motivos, actualizado: ahoraIso() });

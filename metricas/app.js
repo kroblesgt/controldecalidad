@@ -15,10 +15,10 @@ import { VERSION_DATOS } from './fuentes.js';
 
 const PAGINAS = {
     resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
-    tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle, custom,
+    llamadasAgente: P.llamadasAgente, tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle, custom,
     fuentes: A.fuentes, asesores: A.asesores, usuarios: (el) => A.usuarios(el, 'u'), metas: A.metas
 };
-const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'tipificaciones', 'recontactos', 'adherencia', 'detalle', 'custom']);
+const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'llamadasAgente', 'tipificaciones', 'recontactos', 'adherencia', 'detalle', 'custom']);
 const app = document.getElementById('app');
 let creandoAdmin = false;
 
@@ -225,6 +225,8 @@ const AYUDA = {
         mide: ['NPS: % promotores (9-10) − % detractores (1-6)', 'FRC de la encuesta: % que responde que sí se resolvió (PRE2)', 'Tasa de respuesta y resultados por asesor'] },
     desempeno: { para: 'Juntar en un solo cuadro todos los indicadores de cada asesor y ver quién cumple sus metas.',
         mide: ['Llamadas por hora, TMO y % ocio', 'Nota de calidad, NPS y FRC', 'FRC real, % de llamadas tipificadas y puntualidad', 'Cumplimiento: indicadores en meta ÷ indicadores evaluados; ficha individual con fortalezas y oportunidades'] },
+    llamadasAgente: { para: 'Ver todas las llamadas de cada asesor según la base «Llamadas por agente»: las que atendió, las que le sonaron y no contestó, y las que marcó.',
+        mide: ['Entrantes atendidas y ringing (le sonó y no contestó) con su %', 'Salientes conectadas y no conectadas, y % de contactabilidad', 'Llamadas a extensiones o números cortos y dialing', 'Duración promedio entrante y saliente; elige las columnas de la tabla'] },
     tipificaciones: { para: 'Entender por qué llaman los clientes y qué tan bien tipifican los asesores.',
         mide: ['Motivos más frecuentes por cola', 'Reclamos y su tendencia', '% de llamadas tipificadas por el asesor (sin cierres automáticos del sistema)', 'Para cada motivo: recontactos, NPS, FRC y nota de Sento de esas llamadas'] },
     recontactos: { para: 'Medir si de verdad se resuelve en el primer contacto, con lo que hace el cliente y no solo con lo que responde en la encuesta.',

@@ -349,3 +349,11 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
     .toast { max-width: none; }
     .ayuda-b { padding: 0 14px 12px 14px; }
 }
+
+/* Selector de columnas */
+.colsel { position: absolute; z-index: 80; width: 340px; max-height: 70vh; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--rule-2); border-radius: var(--r); box-shadow: var(--sombra-modal); padding: 12px 14px; }
+.colsel-h { display: flex; align-items: center; margin-bottom: 8px; font-size: 15px; }
+.colsel-h .btn { margin-left: auto; }
+.colsel-p { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.colsel-l { overflow: auto; display: flex; flex-direction: column; gap: 7px; padding: 4px 2px; border-top: 1px solid var(--rule); padding-top: 10px; }
+@media (max-width: 760px) { .colsel { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 80vh; border-radius: 14px 14px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); animation: sube .18s ease; } }
