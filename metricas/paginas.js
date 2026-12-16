@@ -14,6 +14,27 @@ import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 // ---------------------------------------------------------------------
 // Piezas comunes
 // ---------------------------------------------------------------------
+/** Horarios asignados (versiones del «Horario de personal» con la fecha desde la que rigen). null si no hay permiso. */
+let horCache = null;
+async function horariosAsignados() {
+    const v = S.manifest?.ultimo?.fecha || '';
+    if (horCache && horCache.v === v) return horCache.snaps;
+    try {
+        const d = await getDoc(doc(db, 'config', 'horarios'));
+        const snaps = (d.exists() ? d.data().snaps || [] : []).map(x => ({ desde: x.desde, asesores: JSON.parse(x.json || '{}') })).sort((a, b) => a.desde.localeCompare(b.desde));
+        horCache = { v, snaps }; return snaps;
+    } catch (e) { if (e?.code !== 'permission-denied') console.warn(e); horCache = { v, snaps: null }; return null; }
+}
+/** Versión del horario vigente en una fecha. */
+const horarioEn = (snaps, f) => { let s = null; for (const x of snaps || []) if (x.desde <= f) s = x; return s || (snaps || [])[0] || null; };
+const hhmm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+/** Celda de un día: turno y almuerzo; null = descanso. */
+const celdaTurno = (d) => !d ? '<span class="muted">Descanso</span>'
+    : `<b>${hhmm(d[0])} – ${hhmm(d[1])}</b>${d[2] >= 0 ? `<small class="muted" style="display:block">Almuerzo ${hhmm(d[2])} – ${hhmm(d[3])}</small>` : ''}`;
+const textoTurno = (d) => !d ? 'Descanso' : `${hhmm(d[0])} – ${hhmm(d[1])}${d[2] >= 0 ? ` (almuerzo ${hhmm(d[2])} – ${hhmm(d[3])})` : ''}`;
+/** Horas programadas en la semana (sin el almuerzo). */
+const horasSemana = (dias) => (dias || []).reduce((t, d) => t + (d ? d[1] - d[0] - (d[2] >= 0 ? d[3] - d[2] : 0) : 0), 0) / 60;
+const DIAS_C = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const card = (titulo, sub = '', cuerpo = '', tools = '') => `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${tools ? `<div class="tools">${tools}</div>` : ''}</div><div class="card-b">${cuerpo}</div></div>`;
 const canvas = (id, cls = '') => `<div class="chart-box ${cls}"><canvas id="${id}"></canvas></div>`;
 const opts = (ctx) => ({ area: ctx.area, emp: ctx.emp });
@@ -607,6 +628,7 @@ export async function ficha(a, nombre, ctx) {
             <div><h2>${esc(yo.nombre)}</h2><div class="muted">${esc(nombreArea(area))}${yo.emp ? ' · ' + esc(nombreEmpresa(yo.emp)) : ''}${ok(ev.cumpl) ? ` · ${chipEst(ev.cumpl >= .8 ? 'ok' : ev.cumpl >= .6 ? 'warn' : 'bad', `Cumplimiento ${fPct(ev.cumpl, 0)}`)}` : ''}</div></div>
             ${puedeExportar() ? '<button class="btn sm" id="fxExp" style="margin-left:auto"><i class="fas fa-file-excel" style="color:#1d7a45"></i> Exportar ficha</button>' : ''}</div>
         <div class="kv" style="margin-bottom:18px">${tiles}</div>
+        <div id="fxHor"></div>
         <div class="tabs"><button class="on" data-t="t1">Tendencia</button><button data-t="t2">${gran === 'mes' ? 'Mes a mes' : 'Semana a semana'}</button><button data-t="t3">Fortalezas y oportunidades</button></div>
         <div data-p="t1"><div class="toolbar"><select class="select sm" id="fxInd">${IND.filter(i => i.k !== 'llam').map(i => `<option value="${i.k}">${esc(i.lbl)}</option>`).join('')}</select><span class="muted">Comparado con el promedio del área</span></div>${canvas('fxG')}</div>
         <div data-p="t2" class="hidden"><div id="fxT"></div></div>
@@ -614,6 +636,13 @@ export async function ficha(a, nombre, ctx) {
             <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-circle-check" style="color:#15803d"></i> En meta</h3>${fuertes.length ? `<ul style="margin:0;padding-left:18px">${fuertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Ningún indicador en meta en este periodo.</span>'}</div></div>
             <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-arrow-trend-up" style="color:#c62828"></i> Por mejorar</h3>${mejorar.length ? `<ul style="margin:0;padding-left:18px">${mejorar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Todos los indicadores evaluados están en meta.</span>'}</div></div>
         </div><p class="muted" style="font-size:calc(12px * var(--tx, 1));margin-top:12px">Se evalúan solo los indicadores que tienen meta. El NPS y el FRC requieren al menos ${meta('minEncuestas')} respuestas.</p></div>`;
+    // Horario asignado (versión vigente al final del periodo)
+    horariosAsignados().then(snaps => {
+        const h = horarioEn(snaps, ctx.hasta), dias = h?.asesores?.[a], box = body.querySelector('#fxHor');
+        if (!dias || !box) return;
+        box.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-h"><div><h3>Horario asignado</h3><div class="sub">Vigente desde el ${esc(fFecha(h.desde))} · ${fDec(horasSemana(dias), 1)} horas por semana</div></div></div>
+            <div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr>${DIAS_C.map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody><tr>${dias.map(d => `<td>${celdaTurno(d)}</td>`).join('')}</tr></tbody></table></div></div></div>`;
+    });
     let g = null;
     const dibujar = (k) => {
         const i = IND.find(x => x.k === k), s = SER[k];
@@ -831,7 +860,21 @@ export async function adherencia(el, ctx) {
             ${kpi({ lbl: 'Días programados sin conexión', icon: 'fa-user-xmark', valor: A.aus, anterior: AA.aus || null, mejor: -1, nota: `${fInt(A.dias)} días programados` })}
         </div>
         ${card('Por asesor', 'Haz clic en un asesor para ver cada día', '<div id="tAdh"></div>')}
+        <div id="horAsig"></div>
         ${dias.length <= 31 ? card('Entrada día por día', `Minutos tarde (tolerancia ${tol} min). Gris: programado sin conexión.`, '<div class="tbl-wrap" id="hAdh"></div>') : notaCruces('Elige un rango de hasta 31 días para ver el cuadro día por día.')}`;
+    // Horario asignado de cada asesor (la versión vigente al final del periodo)
+    horariosAsignados().then(snaps => {
+        const box = document.getElementById('horAsig'); if (!box || !snaps?.length || !ctx.vigente()) return;
+        const h = horarioEn(snaps, ctx.hasta), cambios = snaps.filter(x => x.desde > ctx.desde && x.desde <= ctx.hasta);
+        const filas = ases.filter(f => h.asesores[f.a]).map(f => ({ a: f.a, nombre: f.nombre, dias: h.asesores[f.a], horas: horasSemana(h.asesores[f.a]) }));
+        if (!filas.length) return;
+        box.innerHTML = card('Horario asignado', `Según el «Horario de personal» vigente desde el ${fFecha(h.desde)}${cambios.length ? ` (cambió en este periodo: ${cambios.map(x => fFecha(x.desde)).join(', ')})` : ''}`, '<div id="tHor"></div>');
+        tabla(document.getElementById('tHor'), [
+            { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
+            ...DIAS_C.map((d, i) => ({ k: 'd' + i, lbl: d, html: f => celdaTurno(f.dias[i]), exp: f => textoTurno(f.dias[i]), sort: f => f.dias[i] ? f.dias[i][0] : 9999 })),
+            { k: 'horas', lbl: 'Horas/semana', cls: 'r', fmt: v => fDec(v, 1) }
+        ], { filas, orden: { k: 'nombre', dir: 1 }, buscar: ['nombre'], exportar: 'Horario asignado', hoja: 'Horario', alClic: f => ficha(f.a, f.nombre, ctx) });
+    });
     tabla(document.getElementById('tAdh'), [
         { k: 'nombre', lbl: 'Asesor', first: true, html: nombreCol, exp: f => f.nombre },
         { k: 'dias', lbl: 'Programados', cls: 'r', fmt: fInt },
