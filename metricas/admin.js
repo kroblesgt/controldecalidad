@@ -174,16 +174,36 @@ async function copiaFresca(f, handle, nombre, ui, pct) {
     }
     const n = ultimo?.name, motivo = n === 'NotFoundError' ? 'ya no está en la carpeta (¿se movió o cambió de nombre?)'
         : n === 'NotAllowedError' ? 'el navegador quitó el permiso de leer la carpeta; pulsa «Dar permiso» y vuelve a intentar'
-        : 'OneDrive lo estaba actualizando o está abierto en Excel. Espera a que OneDrive termine (o cierra el archivo) y vuelve a pulsar «Sincronizar todo»';
+        : 'OneDrive lo estaba actualizando o está abierto en Excel. Espera a que OneDrive termine (o cierra el archivo) y vuelve a sincronizar';
     const err = new Error(`No se pudo leer «${f.name}» (${nombre}): ${motivo}. No se guardó ningún cambio.`);
     err.name = 'LecturaArchivo'; throw err;
 }
 
-export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
+/**
+ * ¿Se puede sincronizar solo lo nuevo? Hace falta una sincronización completa anterior con la versión actual de los cálculos.
+ * Se vuelve a procesar desde el inicio del mes de hace 10 días (para cerrar recontactos y correcciones de los últimos días);
+ * las filas de los 8 días anteriores se leen solo como contexto. Devuelve { corte, lectura } o null.
+ */
+export function corteRapido() {
+    const m = S.manifest, ult = Datos.ultimaFecha();
+    if (!m?.ultimo || (m.ultimo.version || 0) < F.VERSION_DATOS || !Object.keys(m.parts || {}).length || !ult || !m.ultimo.completa) return null;
+    const d = new Date(ult + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 10);
+    const corte = d.toISOString().slice(0, 8) + '01', l = new Date(corte + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 8);
+    return { corte, lectura: l.toISOString().slice(0, 10) };
+}
+
+export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { completa = false } = {}) {
     const t0 = Date.now();
     const alias = S.config?.alias || {};
     const ids = F.ORDEN.filter(id => archivos[id]);
     if (!ids.length) throw new Error('No se reconoció ninguna base. Revisa los nombres de los archivos.');
+    // Solo lo nuevo: se leen las filas desde «lectura» y se guarda desde «corte»; los meses anteriores quedan como estaban
+    const rap = completa ? null : corteRapido();
+    let previo = { motivos: [], frecuentes: [] };
+    if (rap) {
+        const [dic, cr] = await Promise.all([getDoc(doc(db, 'config', 'dic')), getDoc(doc(db, 'config', 'cruce'))]);
+        previo = { motivos: dic.exists() ? dic.data().motivos || [] : [], frecuentes: cr.exists() ? cr.data().frecuentes || [] : [] };
+    }
     // 1) Lectura (0-60 %), repartida según el tamaño de cada archivo
     const total = ids.reduce((s, id) => s + (archivos[id].size || 1), 0);
     let hecho = 0;
@@ -195,8 +215,9 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
         // La copia en memoria solo vive mientras se lee esta base
         const f = await copiaFresca(archivos[id], handles[id], nombre, ui, Math.round(base));
         meta[id] = { name: f.name, lastModified: f.lastModified, size: f.size };
-        lect[id] = await F.LECTORES[id](f, { onProgress: async (pct) => { ui(`Leyendo ${nombre}… ${pct}%`, Math.round(base + pct / 100 * peso)); await pausa(); } },
-            { tipif: lect.tipif, nps: lect.nps, notas: lect.notas });
+        const op = { onProgress: async (pct) => { ui(`Leyendo ${nombre}${rap ? ' (desde el ' + rap.corte.slice(8) + '/' + rap.corte.slice(5, 7) + ')' : ''}… ${pct}%`, Math.round(base + pct / 100 * peso)); await pausa(); } };
+        if (rap && id !== 'horario') Object.assign(op, { desde: rap.lectura, motivos: previo.motivos, frecuentes: previo.frecuentes });
+        lect[id] = await F.LECTORES[id](f, op, { tipif: lect.tipif, nps: lect.nps, notas: lect.notas });
         hecho += f.size || 1;
         await pausa();
     }
@@ -251,6 +272,10 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
         await setDoc(doc(db, 'config', 'resultados'), { json, archivo: fn.name, modificado: new Date(fn.lastModified).toISOString(), actualizado: ahoraIso() });
     }
     if (lect.tipif) await setDoc(doc(db, 'config', 'dic'), { motivos: lect.tipif.motivos, actualizado: ahoraIso() });
+    // Solo lo nuevo: se guardan los días desde el corte (los 8 días de contexto ya están guardados)
+    if (rap) for (const ds of Object.keys(regs)) regs[ds] = regs[ds].filter(r => r.f >= rap.corte);
+    // Números frecuentes (más de 50 entrantes): se recuerdan de la sincronización completa
+    if (!rap && lect.llamadas?.frecuentes) await setDoc(doc(db, 'config', 'cruce'), { frecuentes: lect.llamadas.frecuentes, actualizado: ahoraIso() });
     // 5) Particiones y subida (66-97 %)
     const lista = Object.keys(regs);
     let escritas = 0, borradas = 0;
@@ -267,20 +292,27 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}) {
         const r = await guardarPartes([ds], partes, new Set(partes.map(p => p.mes)), (t, pct) => ui(`${NOMBRE_DS[ds] || ds}: ${t}`, pct), [p0, p1]);
         escritas += r.escritas; borradas += r.borradas;
     }
+    // Solo lo nuevo: si un asesor cambió de área o empresa, sus meses anteriores se reparten de nuevo
+    if (rap && movidos.size) {
+        const r = await reorganizar(['prod', 'notas', 'nps', 'llam', 'adh'], (t, pct) => ui(t, 97), cat);
+        escritas += r.escritas; borradas += r.borradas;
+    }
     // 6) Registro de cada base
     ui('Guardando el registro…', 98);
     const DS_DE = { colas: ['colas'], c20: ['c20'], h20: ['h20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
     const fuentes = {};
     for (const id of ids) {
         const f = meta[id] || archivos[id], r = (DS_DE[id] || []).map(ds => rango[ds]).find(Boolean) || [null, null];
+        const ant = S.manifest?.fuentes?.[id];
         fuentes[id] = { archivo: f.name, modificado: f.lastModified ? new Date(f.lastModified).toISOString() : null, sincronizado: ahoraIso(),
-            por: S.perfil?.nombre || S.user?.email || '', filas: lect[id].filas, desde: r[0], hasta: r[1] };
+            por: S.perfil?.nombre || S.user?.email || '', filas: rap && ant?.filas ? ant.filas : lect[id].filas,
+            desde: rap && ant?.desde && (!r[0] || ant.desde < r[0]) ? ant.desde : r[0], hasta: r[1] || ant?.hasta || null };
     }
     const cruce = lect.llamadas ? { entrantes: lect.llamadas.filas, ...lect.llamadas.cruce } : null;
-    await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), version: F.VERSION_DATOS, cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
+    await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), version: F.VERSION_DATOS, completa: rap ? (S.manifest?.ultimo?.completa || null) : ahoraIso(), rapida: rap ? rap.corte : null, cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
     await refrescarManifest();
     ui('Listo', 100);
-    return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000) };
+    return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000), desde: rap?.corte || null };
 }
 
 // ---------------------------------------------------------------------
@@ -312,7 +344,7 @@ export async function fuentes(el) {
     if (carpeta?.handle) { try { permiso = await carpeta.handle.queryPermission({ mode: 'read' }); } catch { permiso = 'denied'; } }
     let encontrados = null;
     if (carpeta?.handle && permiso === 'granted') { try { encontrados = await archivosDeCarpeta(carpeta.handle); } catch (e) { console.warn(e); } }
-    const info = S.manifest?.fuentes || {}, ult = S.manifest?.ultimo;
+    const info = S.manifest?.fuentes || {}, ult = S.manifest?.ultimo, rap = corteRapido();
     const fFile = (f) => f ? `<b>${esc(f.name)}</b> · ${esc(fHora(new Date(f.lastModified).toISOString()))}` : '';
     el.innerHTML = `
         ${fsDir() ? '' : '<div class="alert warn"><i class="fas fa-triangle-exclamation"></i><div>Este navegador no puede dejar la carpeta vinculada. Usa <b>Google Chrome</b> o <b>Microsoft Edge</b>; aquí tendrás que elegir los archivos cada vez.</div></div>'}
@@ -321,7 +353,8 @@ export async function fuentes(el) {
                 <div class="tools">
                     ${fsDir() ? `<button class="btn" id="fCarpeta"><i class="fas fa-folder-open"></i> ${carpeta ? 'Cambiar carpeta' : 'Vincular carpeta'}</button>` : ''}
                     ${carpeta && permiso !== 'granted' ? '<button class="btn" id="fPermiso"><i class="fas fa-key"></i> Dar permiso</button>' : ''}
-                    ${carpeta && permiso === 'granted' ? '<button class="btn primary" id="fSync"><i class="fas fa-rotate"></i> Sincronizar todo</button>' : ''}
+                    ${carpeta && permiso === 'granted' ? `<button class="btn primary" id="fSync" title="${rap ? `Lee y guarda solo desde el ${esc(fFecha(rap.corte))}; lo anterior queda como está` : 'La primera vez (o después de corregir cálculos) se procesa todo el año'}"><i class="fas fa-rotate"></i> ${rap ? 'Sincronizar lo nuevo' : 'Sincronizar todo'}</button>` : ''}
+                    ${carpeta && permiso === 'granted' && rap ? '<button class="btn" id="fSyncTodo" title="Vuelve a leer y guardar todo el año (si corregiste datos de meses anteriores)"><i class="fas fa-arrows-rotate"></i> Procesar todo el año</button>' : ''}
                     <label class="btn ${carpeta ? 'ghost' : 'primary'}" title="Elegir todos los archivos solo esta vez"><i class="fas fa-upload"></i> Elegir archivos<input type="file" accept=".xlsx" multiple hidden id="fArchivos"></label>
                 </div></div>
             <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#1d4ed8;font-size:calc(13px * var(--tx, 1));margin-bottom:6px"></div><div class="bar"><span></span></div></div>
@@ -338,20 +371,21 @@ export async function fuentes(el) {
         ${ult ? `<div class="card"><div class="card-h"><div><h3>Cruce de las bases</h3><div class="sub">Última sincronización: ${esc(fHora(ult.fecha))}</div></div></div><div class="card-b">${resumenCruce(ult)}</div></div>` : ''}
         <div class="card"><div class="card-b" style="font-size:calc(13px * var(--tx, 1));color:var(--text-2)">
             <b>Cómo funciona.</b> La app lee las bases en tu navegador, las cruza (por ID de llamada, código del asesor y teléfono) y sube a Firebase solo lo que cambió. Los demás usuarios no necesitan los archivos.
-            La primera vez de cada sesión el navegador pide permiso para leer la carpeta; si eliges «Permitir en cada visita», ya no lo vuelve a pedir. Una sincronización completa tarda de 1 a 3 minutos.
+            La primera vez de cada sesión el navegador pide permiso para leer la carpeta; si eliges «Permitir en cada visita», ya no lo vuelve a pedir.
+            «Sincronizar lo nuevo» lee y guarda solo desde el inicio del mes de hace 10 días (así se cierran los recontactos de los últimos días); lo anterior queda como estaba. Si corriges datos de meses anteriores, usa «Procesar todo el año».
             ${encontrados?.otros?.length ? `<div style="margin-top:8px">Archivos de la carpeta que no se usan: ${esc(encontrados.otros.join(', '))}.</div>` : ''}
             <div style="margin-top:8px"><button class="link-btn" id="limpiarCache"><i class="fas fa-broom"></i> Borrar la copia local de los datos en este navegador</button></div>
         </div></div>`;
     const prog = $('#fProg', el), st = prog.querySelector('.st'), bar = prog.querySelector('.bar span');
     const ui = (t, pct) => { prog.style.display = ''; st.textContent = t; bar.style.width = pct + '%'; };
     let ocupado = false;
-    const correr = async (lote) => {
+    const correr = async (lote, completa = false) => {
         if (ocupado) return; ocupado = true;
         el.querySelectorAll('button, input').forEach(b => b.disabled = true);
         try {
             const faltan = F.FUENTES.filter(f => !lote.archivos[f.id]).map(f => f.nombre);
-            const r = await sincronizarTodo(lote.archivos, ui, lote.handles || {});
-            toast(`Listo: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
+            const r = await sincronizarTodo(lote.archivos, ui, lote.handles || {}, { completa });
+            toast(`Listo${r.desde ? ` (lo nuevo, desde el ${fFecha(r.desde)})` : ' (todo el año)'}: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
         } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
         ocupado = false; fuentes(el);
     };
@@ -367,6 +401,8 @@ export async function fuentes(el) {
     if (bp) bp.onclick = async () => { try { const r = await carpeta.handle.requestPermission({ mode: 'read' }); if (r !== 'granted') toast('No se dio permiso para leer la carpeta.', 'warn'); } catch (e) { toast(e.message, 'error'); } fuentes(el); };
     const bs = $('#fSync', el);
     if (bs) bs.onclick = async () => { try { correr(await archivosDeCarpeta(carpeta.handle)); } catch (e) { toast('No se pudo leer la carpeta: ' + e.message, 'error'); } };
+    const bt = $('#fSyncTodo', el);
+    if (bt) bt.onclick = async () => { if (!confirm('Se vuelve a leer y guardar todo el año. Tarda más; úsalo si corregiste datos de meses anteriores. ¿Continuar?')) return; try { correr(await archivosDeCarpeta(carpeta.handle), true); } catch (e) { toast('No se pudo leer la carpeta: ' + e.message, 'error'); } };
     $('#fArchivos', el).onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) correr(deLista(files)); };
     $('#limpiarCache', el).onclick = async () => { await limpiarCache(); toast('Copia local borrada; los datos se volverán a descargar.'); };
 }
