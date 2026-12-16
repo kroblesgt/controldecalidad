@@ -629,11 +629,11 @@ export const SERIE = ['#2b59c3', '#0e8a8a', '#d9822b', '#6e4bbd', '#12805c', '#c
 const graficas = new Set();
 if (window.Chart) {
     Chart.defaults.font.family = '"Barlow", "Segoe UI", system-ui, sans-serif';
-    Chart.defaults.font.size = 13;
-    Chart.defaults.plugins.legend.labels.font = { size: 13, weight: '600' };
-    Chart.defaults.plugins.legend.labels.padding = 16;
-    Chart.defaults.plugins.tooltip.titleFont = { size: 13 };
-    Chart.defaults.plugins.tooltip.bodyFont = { size: 13 };
+    Chart.defaults.font.size = 14;
+    Chart.defaults.plugins.legend.labels.font = { size: 14, weight: '600' };
+    Chart.defaults.plugins.legend.labels.padding = 18;
+    Chart.defaults.plugins.tooltip.titleFont = { size: 14 };
+    Chart.defaults.plugins.tooltip.bodyFont = { size: 14 };
     Chart.defaults.color = '#4b5a72';
     Chart.defaults.plugins.legend.labels.boxWidth = 12;
     Chart.defaults.plugins.legend.labels.boxHeight = 12;
@@ -665,7 +665,7 @@ if (window.Chart) {
                 // Texto oscuro sobre colores claros (amarillo, gris), blanco sobre los demás
                 const claro = (c) => { const h = String(c || '').replace('#', ''); if (h.length !== 6) return false; const [r, g, b] = [0, 2, 4].map(k => parseInt(h.slice(k, k + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 165; };
                 ctx.save();
-                const tam = n <= 10 ? 13.5 : n <= 20 ? 12 : 10.5;
+                const tam = n <= 10 ? 14 : n <= 20 ? 13 : 12;
                 ctx.font = `700 ${tam + 1}px "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif`;
                 ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
                 m.data.forEach((el, j) => {
@@ -693,6 +693,27 @@ if (window.Chart) {
             });
         }
     });
+}
+/** Letra de los nombres en los ejes (asesores, motivos, días). */
+export const LETRA_EJE = { size: 14, weight: '500' };
+/** Nombre corto para las gráficas: primer nombre y primer apellido («Christian Vinicio Valdez Ramirez» → «Christian Valdez»,
+ *  «Guillermo Wilder Estuardo Morales Armas» → «Guillermo Morales»). */
+export function nombreCorto(n) {
+    // «De León», «de la Cruz»: las partículas se juntan con la palabra que sigue
+    const w = [];
+    for (const p of String(n ?? '').trim().split(/\s+/).filter(Boolean)) {
+        const ult = w[w.length - 1];
+        if (ult && /^(de|del|la|las|los|y|da|di|van|von)$/i.test(ult.split(' ').slice(-1)[0]) && /^(de|del|la|las|los|y|da|di|van|von)$/i.test(ult.split(' ')[0])) w[w.length - 1] = `${ult} ${p}`;
+        else w.push(p);
+    }
+    // Con tres palabras no se sabe si la segunda es nombre o apellido: va completo
+    return w.length >= 4 ? `${w[0]} ${w[w.length - 2]}` : w.join(' ');
+}
+/** Nombres cortos para una lista; si dos quedan iguales, esos se dejan completos. */
+export function nombresCortos(lista) {
+    const c = lista.map(nombreCorto), n = new Map();
+    c.forEach(x => n.set(x, (n.get(x) || 0) + 1));
+    return c.map((x, i) => n.get(x) > 1 ? String(lista[i]) : x);
 }
 export function grafica(canvas, config) {
     if (!window.Chart || !canvas) return null;

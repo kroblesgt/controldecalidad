@@ -5,8 +5,7 @@ import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } 
 import {
     S, db, $, esc, ok, redondear, fInt, fDec, fPct, fMS, fHM, fNota, fNps, fFecha, clavePeriodo, etiquetaPeriodo, diaSemana, DIAS_L,
     puede, todasEmpresas, nombreArea, nombreEmpresa, esAdmin, meta, Agg, agrupar, Datos, kpi, vacio, tabla, modal, confirmar, toast,
-    grafica, SERIE, ejePct, lsGet, lsSet, periodoAnterior
-} from './core.js';
+    grafica, SERIE, ejePct, lsGet, lsSet, periodoAnterior, nombresCortos, LETRA_EJE } from './core.js';
 import { cargarMotivos, motivoDe, COLA_TXT, SUB_TXT } from './paginas.js';
 
 // ---------------------------------------------------------------------
@@ -223,14 +222,17 @@ export async function custom(el, ctx) {
         if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt, anterior: comp ? totalA[k] : null, mejor: MENOR_MEJOR.has(k) ? -1 : 1,
             nota: comp && ok(totalA[k]) ? `Antes: ${fmt(totalA[k])}` : '' })).join('')}</div>`;
         const titulo = dC ? `${meds[0][1]} por ${dF.lbl.toLowerCase()} y ${dC.lbl.toLowerCase()}` : `${meds.map(m => m[1]).join(', ')} por ${dF.lbl.toLowerCase()}`;
-        const nG = grupos.length, alto = CFG.grafica === 'barh' ? Math.max(260, Math.min(nG, 50) * 24 + 60) : 340;
+        // Con muchos nombres (asesores, motivos…) las barras van horizontales para que se lean completos
+        const nG = grupos.length, horizAuto = CFG.grafica === 'bar' && !dF.tiempo && nG > 8, horizG = CFG.grafica === 'barh' || horizAuto;
+        const nSer = dC ? Math.min(colsVal.length, 9) : Math.max(1, meds.length);
+        const alto = horizG ? Math.max(280, Math.min(nG, 50) * (nSer > 1 && !dC ? 22 + 14 * Math.min(nSer, 4) : 34) + 80) : 380;
         if (CFG.grafica !== 'none') html += `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3><div class="sub">Del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}</div></div></div><div class="card-b"><div class="chart-box" style="height:${alto}px"><canvas id="cG"></canvas></div></div></div>`;
         html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
         res.innerHTML = html;
         // Gráfica
         let fuera = 0;
         if (CFG.grafica !== 'none') {
-            const horiz = CFG.grafica === 'barh', tipo = horiz ? 'bar' : CFG.grafica;
+            const horiz = horizG, tipo = horiz ? 'bar' : CFG.grafica;
             let datasets, ejes = {};
             const esPct = (fmt) => fmt === fPct;
             if (dC) {
@@ -243,8 +245,11 @@ export async function custom(el, ctx) {
                 const dos = meds.filter(x => fam(x[2]) === fam(meds[0][2])).slice(0, 4);
                 fuera = meds.length - dos.length;
                 const pctPrin = esPct(dos[0][2]);
+                // Un valor mucho más chico que el primero (p. ej. llamadas por hora junto a llamadas) va en su propio eje para que se vea
+                const maxDe = (k) => Math.max(0, ...grupos.map(g => ok(g[k]) ? Math.abs(g[k]) : 0));
+                const max0 = maxDe(dos[0][0]);
                 datasets = dos.map(([k, t, fmt], i) => {
-                    const otroEje = false;
+                    const otroEje = i > 0 && max0 > 0 && maxDe(k) < max0 * 0.15;
                     return { label: t, data: grupos.map(g => ok(g[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g[k]) : g[k]) : null), backgroundColor: SERIE[i], borderColor: SERIE[i], borderRadius: 4, tension: .3, pointRadius: 3,
                         [horiz ? 'xAxisID' : 'yAxisID']: otroEje ? 'y2' : (horiz ? 'x' : 'y'), fmtEtiqueta: (fmt === fInt && CFG.porcentajes && total[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / total[k] * 100)}%)`) : fmt === fPct ? (v => Math.round(v * 100) + '%') : fmt === fMS ? fMS : fmt === fHM ? fHM : fmt === fNota ? fNota : fmt === fNps ? fNps : undefined };
                 });
@@ -254,15 +259,20 @@ export async function custom(el, ctx) {
                         [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: (fmt === fInt && CFG.porcentajes && totalA[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / totalA[k] * 100)}%)`) : datasets[0].fmtEtiqueta, order: 5 });
                 }
                 ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
-                if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? {} : ejePct({ max: undefined })) };
+                if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? ejePct({ max: undefined }) : {}) };
             }
             const fmtTip = (c) => { const fmt = dC ? meds[0][2] : (meds[c.datasetIndex] || meds[0])[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
-            if (fuera) document.getElementById('cG').closest('.card-b').insertAdjacentHTML('beforeend', `<p class="muted" style="font-size:12.5px;margin:8px 0 0">La gráfica muestra los valores del mismo tipo que «${esc(meds[0][1])}»; los otros ${fuera} están en la tabla.</p>`);
+            if (fuera) {
+                const otros = meds.filter(x => !datasets.some(d => d.label === x[1])).map(x => `«${esc(x[1])}»`);
+                document.getElementById('cG').closest('.card-b').insertAdjacentHTML('beforeend', `<p class="muted" style="font-size:14px;margin:10px 0 0">${otros.join(', ')} ${otros.length === 1 ? 'se mide distinto' : 'se miden distinto'}, por eso ${otros.length === 1 ? 'está' : 'están'} solo en la tabla.</p>`);
+            }
+            const etiquetas = grupos.map(g => String(g.etiqueta)), cortas = CFG.filas === 'asesor' ? nombresCortos(etiquetas) : etiquetas;
             grafica(document.getElementById('cG'), {
-                type: tipo, data: { labels: grupos.map(g => String(g.etiqueta)), datasets },
+                type: tipo, data: { labels: cortas, datasets },
                 options: { indexAxis: horiz ? 'y' : 'x', spanGaps: true, interaction: { mode: 'index', intersect: false },
-                    scales: { ...ejes, [horiz ? 'y' : 'x']: { grid: { display: false }, ticks: { autoSkip: !horiz, font: { size: 11 } } } },
-                    plugins: { tooltip: { callbacks: { label: fmtTip } } } }
+                    scales: { ...ejes, [horiz ? 'y' : 'x']: { grid: { display: false }, ticks: { autoSkip: !horiz, font: LETRA_EJE,
+                        callback: function (v) { const t = this.getLabelForValue(v); return t.length > 42 ? t.slice(0, 40) + '…' : t; } } } },
+                    plugins: { tooltip: { callbacks: { title: it => etiquetas[it[0].dataIndex], label: fmtTip } } } }
             });
         }
         // Tabla
