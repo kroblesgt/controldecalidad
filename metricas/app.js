@@ -6,7 +6,7 @@ import { doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.1
 import {
     S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio, mensajeAuth,
     MODULOS, puedeVerModulo, esAdmin, puedeSincronizar, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
-    PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache, ESCALAS, escalaTexto, aplicarEscala
+    PRESETS, rangoPreset, fFecha, Datos, limpiarGraficas, limpiarCache, ESCALAS, escalaTexto, aplicarEscala, rangoFiltro, fijarComparacion, semanasDelAnio, etiquetaSemana, MESES_L, mesSiguiente, semanaIso, lunesDe, sumarDias, hoyIso
 } from './core.js';
 import * as P from './paginas.js';
 import * as A from './admin.js';
@@ -153,19 +153,59 @@ async function cargarSesion(user) {
     }
 }
 
+// Periodo: se elige qué ver (día, semana, mes, año o un rango) y luego cuál; la agrupación de las gráficas es automática
+const MODOS = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año'], ['rango', 'Rango']];
+/** Último día que se puede elegir: el último con datos (o ayer). */
+const tope = () => { const u = Datos.ultimaFecha(), h = hoyIso(); return u && u < h ? u : sumarDias(h, -1); };
+/** Años con datos (desde el primer mes guardado hasta hoy). */
+function aniosDisponibles() {
+    const ms = Object.values(S.manifest?.parts || {}).map(p => p.mes).filter(Boolean).sort();
+    const y0 = Number((ms[0] || tope()).slice(0, 4)), y1 = Number(hoyIso().slice(0, 4));
+    const out = []; for (let y = y1; y >= Math.min(y0, y1); y--) out.push(String(y)); return out;
+}
+/** Completa lo que falte del filtro partiendo de una fecha de referencia (al cambiar de modo se mantiene la fecha que se veía). */
+function completar(f, ref = tope()) {
+    const r = ref > tope() ? tope() : ref;
+    f.dia = f.dia || r; f.semana = f.semana || lunesDe(r); f.mes = f.mes || r.slice(0, 7); f.anio = f.anio || r.slice(0, 4);
+    if (!f.desde || !f.hasta) [f.desde, f.hasta] = [r.slice(0, 8) + '01', r];
+    return f;
+}
+/** Filtros guardados con el formato anterior (Hoy, Ayer, Esta semana…). */
+function desdePreset(f, preset, desde, hasta) {
+    const r = rangoPreset(preset) || (desde && hasta ? [desde, hasta] : null);
+    const m = { hoy: 'dia', ayer: 'dia', semana: 'semana', semana_ant: 'semana', mes: 'mes', mes_ant: 'mes', anio: 'anio' }[preset] || (r ? 'rango' : 'mes');
+    f.modo = m;
+    if (r) { f.dia = r[0]; f.semana = lunesDe(r[0]); f.mes = r[0].slice(0, 7); f.anio = r[0].slice(0, 4); [f.desde, f.hasta] = r; }
+    return f;
+}
+/** Calcula desde, hasta, agrupación y comparación del filtro. */
+function derivar(f) {
+    if (!MODOS.some(m => m[0] === f.modo)) f.modo = 'mes';
+    completar(f);
+    const r = rangoFiltro(f, tope());
+    f.desde = r.desde; f.hasta = r.hasta; f.gran = r.gran; f._r = r;
+    fijarComparacion(r.desde, r.hasta, r.ant);
+    return f;
+}
 function filtrosIniciales() {
     const g = lsGet(`metricas.filtros.${S.user.uid}`, {});
-    const f = { preset: g.preset || 'mes', gran: g.gran || 'dia', ns: g.ns || 'ambos', area: g.area || '*', emp: g.emp || '*', desde: g.desde, hasta: g.hasta };
-    const r = rangoPreset(f.preset);
-    if (r) [f.desde, f.hasta] = r;
-    if (!f.desde || !f.hasta) [f.desde, f.hasta] = rangoPreset('mes');
+    let f = { modo: g.modo, dia: g.dia, semana: g.semana, mes: g.mes, anio: g.anio, desde: g.desde, hasta: g.hasta, ns: g.ns || 'ambos', area: g.area || '*', emp: g.emp || '*' };
+    if (!f.modo) f = desdePreset(f, g.preset || 'mes', g.desde, g.hasta);
     if (f.area !== '*' && !areasVisibles().includes(f.area)) f.area = '*';
     if (f.emp !== '*' && !empresasVisibles().includes(f.emp)) f.emp = '*';
     if (areasVisibles().length === 1) f.area = areasVisibles()[0];
-    return f;
+    return derivar(f);
 }
-window.metricasFiltros = (fx) => { Object.assign(S.filtros, fx); if (fx.preset && fx.preset !== 'custom') { const r = rangoPreset(fx.preset); if (r) [S.filtros.desde, S.filtros.hasta] = r; } if (S.filtros.area !== '*' && !areasVisibles().includes(S.filtros.area)) S.filtros.area = '*'; if (S.filtros.emp !== '*' && !empresasVisibles().includes(S.filtros.emp)) S.filtros.emp = '*'; guardarFiltros(); irA(S.ruta); };
-const guardarFiltros = () => lsSet(`metricas.filtros.${S.user.uid}`, S.filtros);
+window.metricasFiltros = (fx) => {
+    const f = S.filtros;
+    if (fx.modo) Object.assign(f, { modo: fx.modo, dia: fx.dia, semana: fx.semana, mes: fx.mes, anio: fx.anio, desde: fx.desde, hasta: fx.hasta });
+    else if (fx.preset || (fx.desde && fx.hasta)) desdePreset(f, fx.preset === 'custom' ? '' : fx.preset, fx.desde, fx.hasta);
+    if (fx.area) f.area = fx.area; if (fx.emp) f.emp = fx.emp;
+    if (f.area !== '*' && !areasVisibles().includes(f.area)) f.area = '*';
+    if (f.emp !== '*' && !empresasVisibles().includes(f.emp)) f.emp = '*';
+    derivar(f); guardarFiltros(); irA(S.ruta);
+};
+const guardarFiltros = () => { const { _r, ...f } = S.filtros; lsSet(`metricas.filtros.${S.user.uid}`, f); };
 
 // ---------------------------------------------------------------------
 // Estructura: menú lateral, barra superior y filtros
@@ -266,29 +306,67 @@ function pintarFiltros(mod) {
     const f = S.filtros, areas = areasVisibles(), emps = empresasVisibles();
     const verEmp = emps.length > 1 && mod.id !== 'llamadas';
     const grupo = (lbl, html, activo = false) => `<div class="fgrp ${activo ? 'activo' : ''}"><label>${lbl}</label>${html}</div>`;
-    const presetsFijos = PRESETS.filter(p => p.id !== 'custom');
+    const T = tope(), anios = aniosDisponibles(), opt = (v, l, sel) => `<option value="${v}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
+    const selAnio = grupo('Año', `<select class="select sm" id="fAnio">${anios.map(y => opt(y, y, f.anio === y)).join('')}</select>`);
+    const semanas = semanasDelAnio(f.anio).filter(w => w.lunes <= T).reverse();
+    const meses = Array.from({ length: 12 }, (_, i) => `${f.anio}-${String(i + 1).padStart(2, '0')}`).filter(m => `${m}-01` <= T);
+    const paso = f.modo !== 'rango' ? `<div class="fgrp paso-g"><label>&nbsp;</label><span class="seg paso"><button id="fAnt" title="Anterior" aria-label="Anterior"><i class="fas fa-chevron-left"></i></button><button id="fSig" title="Siguiente" aria-label="Siguiente"><i class="fas fa-chevron-right"></i></button></span></div>` : '';
+    const elegir = {
+        dia: grupo('Fecha', `<span class="range"><input type="date" id="fDia" value="${f.dia}" max="${T}"></span>`),
+        semana: selAnio + grupo('Semana', `<select class="select sm" id="fSem">${semanas.map(w => opt(w.lunes, etiquetaSemana(w.lunes), f.semana === w.lunes)).join('') || opt(f.semana, etiquetaSemana(f.semana), true)}</select>`),
+        mes: selAnio + grupo('Mes', `<select class="select sm" id="fMes">${meses.map(m => opt(m, MESES_L[Number(m.slice(5, 7)) - 1], f.mes === m)).join('') || opt(f.mes, MESES_L[Number(f.mes.slice(5, 7)) - 1], true)}</select>`),
+        anio: selAnio,
+        rango: grupo('Desde · Hasta', `<span class="range"><input type="date" id="fDe" value="${f.desde}" max="${f.hasta}"><span class="muted">al</span><input type="date" id="fHa" value="${f.hasta}" min="${f.desde}"></span>`)
+    }[f.modo];
+    const porDefecto = f.modo === 'mes' && f.mes === T.slice(0, 7);
     box.innerHTML = `
-        ${grupo('Periodo', `<select class="select sm" id="fPre">${presetsFijos.map(p => `<option value="${p.id}" ${f.preset === p.id ? 'selected' : ''}>${esc(p.lbl)}</option>`).join('')}${f.preset === 'custom' ? '<option value="custom" selected>Fechas elegidas</option>' : ''}</select>`)}
-        ${grupo('Desde · Hasta', `<span class="range"><input type="date" id="fDe" value="${f.desde}" max="${f.hasta}"><span class="muted">al</span><input type="date" id="fHa" value="${f.hasta}" min="${f.desde}"></span>`)}
-        ${grupo('Agrupar gráficas por', `<span class="seg" id="fGr">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([v, l]) => `<button data-v="${v}" class="${f.gran === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
+        ${grupo('Ver', `<span class="seg" id="fModo">${MODOS.map(([v, l]) => `<button data-v="${v}" class="${f.modo === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
+        ${elegir}${paso}
         ${['resumen', 'llamadas'].includes(mod.id) ? grupo('Nivel de servicio', `<span class="seg" id="fNs">${[['15', '15 s'], ['20', '20 s'], ['ambos', 'Ambos']].map(([v, l]) => `<button data-v="${v}" class="${(f.ns || 'ambos') === v ? 'on' : ''}">${l}</button>`).join('')}</span>`) : ''}
         ${areas.length > 1 ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
         ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
-        ${f.preset !== 'mes' || f.gran !== 'dia' || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, por día, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
+        ${!porDefecto || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
     tg.querySelector('.n').classList.toggle('hidden', !$('#fReset'));
-    if ($('#fReset')) $('#fReset').onclick = () => { f.preset = 'mes'; [f.desde, f.hasta] = rangoPreset('mes'); f.gran = 'dia'; if (areas.length > 1) f.area = '*'; f.emp = '*'; pintarFiltros(mod); guardarFiltros(); mostrar(); };
-    const aplicar = () => { guardarFiltros(); mostrar(); };
-    $('#fPre').onchange = (e) => { f.preset = e.target.value; const r = rangoPreset(f.preset); if (r) [f.desde, f.hasta] = r; pintarFiltros(mod); aplicar(); };
-    const fecha = () => {
-        const d = $('#fDe').value, h = $('#fHa').value;
-        if (!d || !h) return;
-        [f.desde, f.hasta] = d <= h ? [d, h] : [h, d]; f.preset = 'custom'; pintarFiltros(mod); aplicar();
+    const aplicar = () => { derivar(f); pintarFiltros(mod); guardarFiltros(); mostrar(); };
+    if ($('#fReset')) $('#fReset').onclick = () => { f.modo = 'mes'; f.mes = T.slice(0, 7); f.anio = T.slice(0, 4); if (areas.length > 1) f.area = '*'; f.emp = '*'; aplicar(); };
+    // Al cambiar de modo se conserva la fecha que se estaba viendo
+    $('#fModo').querySelectorAll('button').forEach(b => b.onclick = () => {
+        if (b.dataset.v === f.modo) return;
+        const ref = f.hasta > T ? T : f.hasta;
+        f.dia = ref; f.semana = lunesDe(ref); f.mes = ref.slice(0, 7); f.anio = ref.slice(0, 4);
+        if (b.dataset.v === 'rango') { f.desde = f._r?.desde || ref; f.hasta = ref; }
+        f.modo = b.dataset.v;
+        if (f.modo === 'semana') f.anio = String(semanaIso(f.semana).y);
+        aplicar();
+    });
+    if ($('#fDia')) $('#fDia').onchange = (e) => { if (e.target.value) { f.dia = e.target.value > T ? T : e.target.value; aplicar(); } };
+    if ($('#fSem')) $('#fSem').onchange = (e) => { f.semana = e.target.value; aplicar(); };
+    if ($('#fMes')) $('#fMes').onchange = (e) => { f.mes = e.target.value; aplicar(); };
+    if ($('#fAnio')) $('#fAnio').onchange = (e) => {
+        const y = e.target.value; f.anio = y;
+        if (f.modo === 'mes') { const m = `${y}-${f.mes.slice(5, 7)}`; f.mes = `${m}-01` <= T ? m : T.slice(0, 7) < `${y}-01` ? `${y}-01` : T.slice(0, 7); }
+        if (f.modo === 'semana') { const n = semanaIso(f.semana).w, ws = semanasDelAnio(y).filter(w => w.lunes <= T); f.semana = (ws.find(w => w.n === n) || ws[ws.length - 1] || semanasDelAnio(y)[0]).lunes; }
+        aplicar();
     };
-    $('#fDe').onchange = fecha; $('#fHa').onchange = fecha;
-    $('#fGr').querySelectorAll('button').forEach(b => b.onclick = () => { f.gran = b.dataset.v; pintarFiltros(mod); aplicar(); });
-    if ($('#fNs')) $('#fNs').querySelectorAll('button').forEach(b => b.onclick = () => { f.ns = b.dataset.v; pintarFiltros(mod); aplicar(); });
-    if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; pintarFiltros(mod); aplicar(); };
-    if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; pintarFiltros(mod); aplicar(); };
+    if ($('#fDe')) {
+        const fecha = () => { const d = $('#fDe').value, h = $('#fHa').value; if (!d || !h) return; [f.desde, f.hasta] = d <= h ? [d, h] : [h, d]; aplicar(); };
+        $('#fDe').onchange = fecha; $('#fHa').onchange = fecha;
+    }
+    // Anterior / siguiente
+    const mover = (n) => {
+        if (f.modo === 'dia') f.dia = sumarDias(f.dia, n);
+        if (f.modo === 'semana') f.semana = sumarDias(f.semana, 7 * n);
+        if (f.modo === 'mes') f.mes = mesSiguiente(f.mes, n);
+        if (f.modo === 'anio') f.anio = String(Number(f.anio) + n);
+        f.anio = { dia: f.dia, semana: f.semana, mes: `${f.mes}-01` }[f.modo]?.slice(0, 4) || f.anio;
+        if (f.modo === 'semana') f.anio = String(semanaIso(f.semana).y);
+        aplicar();
+    };
+    const sigFuera = { dia: () => sumarDias(f.dia, 1) > T, semana: () => sumarDias(f.semana, 7) > T, mes: () => `${mesSiguiente(f.mes, 1)}-01` > T, anio: () => `${Number(f.anio) + 1}-01-01` > T }[f.modo];
+    if ($('#fAnt')) { $('#fAnt').onclick = () => mover(-1); $('#fSig').onclick = () => mover(1); $('#fSig').disabled = !!sigFuera?.(); }
+    if ($('#fNs')) $('#fNs').querySelectorAll('button').forEach(b => b.onclick = () => { f.ns = b.dataset.v; aplicar(); });
+    if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; aplicar(); };
+    if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; aplicar(); };
 }
 
 // ---------------------------------------------------------------------
@@ -313,8 +391,8 @@ async function mostrar() {
     const t = ++turno, el = $('#contenido');
     limpiarGraficas();
     const ult = Datos.ultimaFecha();
-    const f = S.filtros, pr = PRESETS.find(p => p.id === f.preset);
-    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(f.preset !== 'custom' && pr ? pr.lbl + ' · ' : '')}del ${esc(fFecha(f.desde))} al ${esc(fFecha(f.hasta))}</b> · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}${empresasVisibles().length > 1 && mod.id !== 'llamadas' ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
+    const f = derivar(S.filtros), r = f._r;
+    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(r.etiqueta)}</b> · comparado con ${esc(r.etiquetaAnt)} · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}${empresasVisibles().length > 1 && mod.id !== 'llamadas' ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
     pintarAyuda(mod);
     el.innerHTML = ANALISIS.has(mod.id) ? cargando() : '<div class="card"><div class="card-b"><div class="skeleton" style="height:300px"></div></div></div>';
     const ctx = { ...S.filtros, vigente: () => t === turno };

@@ -318,6 +318,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
     .filters .range { width: 100%; }
     .filters .range input { flex: 1; width: auto; }
     .filters .freset { grid-column: span 2; }
+    .filters .paso-g > label { display: none; }
     .content { padding: 12px 12px 40px; gap: 14px; }
     .content-in, .grid { gap: 12px; }
     .grid.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -364,3 +365,6 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .sb-letra .seg button { color: #c7d2e5; padding: 0 11px; line-height: 1; }
 .sb-letra .seg button + button { border-left-color: rgba(255,255,255,.14); }
 .sb-letra .seg button.on { background: var(--cobalto); color: #fff; }
+
+.seg.paso button { padding: 0 12px; }
+.seg.paso button:disabled { opacity: .35; cursor: default; }

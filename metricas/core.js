@@ -154,8 +154,55 @@ export const rangoPreset = (id, hoy = hoyIso()) => {
         default: return null;
     }
 };
-/** Periodo anterior de la misma duración (para comparar). */
-export const periodoAnterior = (desde, hasta) => { const n = diasEntre(desde, hasta) + 1; return [sumarDias(desde, -n), sumarDias(desde, -1)]; };
+/** Periodo anterior de la misma duración (para comparar). Si el filtro fijó con qué se compara (semana, mes o año anterior), usa eso. */
+let comparacion = null;
+export const fijarComparacion = (desde, hasta, ant) => { comparacion = ant ? { desde, hasta, ant } : null; };
+export const periodoAnterior = (desde, hasta) => {
+    if (comparacion && comparacion.desde === desde && comparacion.hasta === hasta) return [...comparacion.ant];
+    const n = diasEntre(desde, hasta) + 1; return [sumarDias(desde, -n), sumarDias(desde, -1)];
+};
+export const MESES_L = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+export const finDeMes = (ym) => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); return sumarDias(m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`, -1); };
+export const mesSiguiente = (ym, n = 1) => { let y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) + n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${pad(m)}`; };
+/** Semanas del año (lunes a domingo, numeración ISO: la semana 1 es la que tiene el 4 de enero). */
+export function semanasDelAnio(y) {
+    const out = []; let l = lunesDe(`${y}-01-04`);
+    while (semanaIso(l).y === Number(y)) { out.push({ lunes: l, n: semanaIso(l).w }); l = sumarDias(l, 7); }
+    return out;
+}
+const corta = (iso) => `${Number(iso.slice(8, 10))} ${MESES[Number(iso.slice(5, 7)) - 1]}`;
+export const etiquetaSemana = (lunes) => `Semana ${semanaIso(lunes).w} · ${corta(lunes)} al ${corta(sumarDias(lunes, 6))}`;
+/**
+ * Fechas de un filtro { modo: dia | semana | mes | anio | rango, dia, semana (su lunes), mes (AAAA-MM), anio, desde, hasta }.
+ * tope: último día con datos; un periodo en curso llega hasta ahí y se compara con los mismos días del periodo anterior.
+ * Las gráficas se agrupan solas: por día hasta un mes, por mes en el año, y en un rango según su largo.
+ */
+export function rangoFiltro(f, tope) {
+    const cap = (fin, ini) => tope && fin > tope && tope >= ini ? tope : fin;
+    if (f.modo === 'dia') {
+        const d = f.dia, a = sumarDias(d, -1);
+        return { desde: d, hasta: d, gran: 'dia', ant: [a, a], etiqueta: `${DIAS_L[diaSemana(d)]} ${fFecha(d)}`, etiquetaAnt: `el ${DIAS_L[diaSemana(a)].toLowerCase()} ${fFecha(a)}` };
+    }
+    if (f.modo === 'semana') {
+        const l = f.semana, h = cap(sumarDias(l, 6), l), parcial = h < sumarDias(l, 6);
+        return { desde: l, hasta: h, gran: 'dia', ant: [sumarDias(l, -7), sumarDias(h, -7)], etiqueta: etiquetaSemana(l) + (parcial ? ` (hasta el ${corta(h)})` : ''),
+            etiquetaAnt: `la semana ${semanaIso(sumarDias(l, -7)).w}${parcial ? ' (mismos días)' : ''}` };
+    }
+    if (f.modo === 'mes') {
+        const ini = `${f.mes}-01`, fin = finDeMes(f.mes), h = cap(fin, ini), pm = mesSiguiente(f.mes, -1), pIni = `${pm}-01`, pFin = finDeMes(pm);
+        const pH = h === fin ? pFin : (sumarDias(pIni, diasEntre(ini, h)) > pFin ? pFin : sumarDias(pIni, diasEntre(ini, h)));
+        const nm = (ym) => `${MESES_L[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+        return { desde: ini, hasta: h, gran: 'dia', ant: [pIni, pH], etiqueta: nm(f.mes) + (h < fin ? ` (hasta el ${corta(h)})` : ''), etiquetaAnt: nm(pm) + (h < fin ? ' (mismos días)' : '') };
+    }
+    if (f.modo === 'anio') {
+        const y = Number(f.anio), ini = `${y}-01-01`, fin = `${y}-12-31`, h = cap(fin, ini);
+        let pH = `${y - 1}${h.slice(4)}`; if (pH.endsWith('02-29')) pH = `${y - 1}-02-28`;
+        return { desde: ini, hasta: h, gran: 'mes', ant: [`${y - 1}-01-01`, pH], etiqueta: `Año ${y}` + (h < fin ? ` (hasta el ${corta(h)})` : ''), etiquetaAnt: `${y - 1}${h < fin ? ' (mismas fechas)' : ''}` };
+    }
+    const [d, h] = f.desde <= f.hasta ? [f.desde, f.hasta] : [f.hasta, f.desde], n = diasEntre(d, h) + 1;
+    return { desde: d, hasta: h, gran: n <= 45 ? 'dia' : n <= 190 ? 'semana' : 'mes', ant: [sumarDias(d, -n), sumarDias(d, -1)],
+        etiqueta: `del ${fFecha(d)} al ${fFecha(h)}`, etiquetaAnt: `los ${n} días anteriores` };
+}
 
 // ---------------------------------------------------------------------
 // Catálogos y permisos
@@ -751,6 +798,25 @@ export function nombresCortos(lista) {
 }
 export function grafica(canvas, config) {
     if (!window.Chart || !canvas) return null;
+    // Con un solo periodo (un día, una semana) una línea es un punto suelto: se dibuja como barra y la meta como una raya
+    const lbl = config.data?.labels;
+    if (Array.isArray(lbl) && lbl.length === 1 && !['pie', 'doughnut'].includes(config.type)) {
+        let cambio = false;
+        for (const d of config.data.datasets || []) {
+            if (/^meta/i.test(d.label || '')) {
+                const r = (c) => Math.max(20, (c.chart.chartArea?.width || 400) * .44);
+                Object.assign(d, { type: 'line', showLine: false, pointStyle: 'line', pointRadius: r, pointHoverRadius: r, pointHitRadius: 0, pointBorderWidth: 2.5, pointBorderColor: d.borderColor, borderDash: [] });
+            } else if ((d.type || config.type) === 'line') {
+                Object.assign(d, { type: 'bar', backgroundColor: d.borderColor || d.backgroundColor, borderDash: [], fill: false, borderRadius: 4, maxBarThickness: 110 });
+                cambio = true;
+            }
+        }
+        if (cambio || config.type === 'bar') {
+            const ejeCat = config.options?.indexAxis === 'y' ? 'y' : 'x';
+            config.options = config.options || {}; config.options.scales = config.options.scales || {};
+            config.options.scales[ejeCat] = { ...(config.options.scales[ejeCat] || {}), offset: true };
+        }
+    }
     // Letras fijadas en una gráfica (ejes y títulos de ejes): también siguen el tamaño de letra elegido
     if (escalaTexto !== 1) for (const sc of Object.values(config.options?.scales || {})) {
         for (const parte of [sc.ticks, sc.title]) if (parte?.font && parte.font !== LETRA_EJE && typeof parte.font.size === 'number') parte.font = { ...parte.font, size: parte.font.size * escalaTexto };
