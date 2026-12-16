@@ -1457,7 +1457,7 @@
                 const m = await Met.manifest();
                 const partes = Object.entries(m.parts || {}).filter(([, p]) => p.ds === 'cal' && String(p.mes || '').startsWith(String(anio))).sort(([a], [b]) => a.localeCompare(b));
                 const version = partes.length ? `metricas|${anio}|` + partes.map(([id, p]) => `${id}:${p.h}`).join(',') : '';
-                if (!partes.length) { const e = new Error(`Métricas todavía no tiene productividad ni conexiones de ${anio} para esta app. En Métricas pulsa «Sincronizar todo».`); e.name = 'SinDatos'; throw e; }
+                if (!partes.length) { const e = new Error(`Métricas todavía no tiene productividad ni conexiones de ${anio} para esta app. En Métricas pulsa «Sincronizar».`); e.name = 'SinDatos'; throw e; }
                 if (Met._cal?.version === version) return Met._cal;
                 const docs = await Promise.all(partes.map(([id]) => getDoc(doc(metDb, 'cal', id))));
                 const filas = [];
@@ -1477,7 +1477,7 @@
             resultados: async () => {
                 if (!Met.user) throw Met.sinSesion();
                 const s = await getDoc(doc(metDb, 'config', 'resultados'));
-                if (!s.exists()) { const e = new Error('Métricas todavía no tiene el archivo de resultados de Sento. En Métricas pulsa «Sincronizar todo».'); e.name = 'SinDatos'; throw e; }
+                if (!s.exists()) { const e = new Error('Métricas todavía no tiene el archivo de resultados de Sento. En Métricas pulsa «Sincronizar».'); e.name = 'SinDatos'; throw e; }
                 const d = s.data(), wb = XLSX.utils.book_new();
                 JSON.parse(d.json || '[]').forEach(h => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(h.filas || []), String(h.n).slice(0, 31)));
                 return { wb, modificado: d.modificado || d.actualizado || '', archivo: d.archivo || '' };
@@ -1543,7 +1543,7 @@
                             ${usando ? `<button class="btn-action" onclick="Met.dejar()">Volver a usar archivos</button>` : ''}
                             <button class="btn-action btn-danger-soft" onclick="Met.salir()">Cerrar sesión de Métricas</button>
                         </div>
-                        ${todas ? `<p class="hint" style="margin-top:10px;">Las tres fuentes leen de Métricas. Después de pulsar «Sincronizar todo» en Métricas, esta app toma los cambios en su próxima actualización (o con «Sincronizar todo ahora»).</p>` : ''}
+                        ${todas ? `<p class="hint" style="margin-top:10px;">Las tres fuentes leen de Métricas. Después de sincronizar en Métricas, esta app toma los cambios en su próxima actualización (o con «Sincronizar todo ahora»).</p>` : ''}
                     </div>`;
             }
         };

@@ -75,6 +75,9 @@ service cloud.firestore {
       allow write: if sincroniza();
     }
     // Para la app de control de calidad: la lee quien sincroniza allá (con su usuario de Métricas)
+    match /config/cruce {
+      allow read, write: if sincroniza();
+    }
     match /config/resultados {
       allow read, write: if sincroniza();
     }

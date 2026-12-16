@@ -104,7 +104,7 @@ export const XlsxStream = {
              * quick: { col, values:Set } → solo se entregan completas las filas cuya columna `col` tenga uno de esos textos
              * (la fila 1, de encabezados, siempre se entrega).
              */
-            rows: async (sheetName, onRow, { quick = null, onProgress = null } = {}) => {
+            rows: async (sheetName, onRow, { quick = null, onProgress = null, desde = null } = {}) => {
                 const sh = sheets.find(s => s.name === sheetName);
                 if (!sh || !entries[sh.path]) throw new Error(`No existe la hoja "${sheetName}".`);
                 const ss = await loadShared();
@@ -113,6 +113,22 @@ export const XlsxStream = {
                     quickIdx = new Set(); ss.forEach((v, i) => { if (quick.values.has(String(v).trim())) quickIdx.add(String(i)); });
                     quickRe = new RegExp(`<c r="${XlsxStream.colLetters(quick.col)}\\d+"([^>]*?)>(?:<f\\b[^>]*\\/>|<f\\b[^>]*>[^<]*<\\/f>)?<v>([^<]*)<\\/v>`);
                 }
+                // desde: { col, min (serial de Excel), iso } → las filas con fecha anterior se saltan sin leer sus celdas.
+                // La columna la fija el lector al ver los encabezados (fila 1); si una fecha no se entiende, la fila se lee.
+                let desdeRe = null, desdeCol = null;
+                const fechaFila = (xml) => {
+                    if (desde.col !== desdeCol) { desdeCol = desde.col; desdeRe = desdeCol >= 0 ? new RegExp(`<c r="${XlsxStream.colLetters(desdeCol)}\\d+"([^>]*?)>(?:<f\\b[^>]*\\/>|<f\\b[^>]*>[^<]*<\\/f>)?<v>([^<]*)<\\/v>`) : null; }
+                    if (!desdeRe) return true;
+                    const m = xml.match(desdeRe); if (!m) return true;
+                    if (/\bt="(s|str)"/.test(m[1])) {
+                        const t = /\bt="s"/.test(m[1]) ? String(ss[Number(m[2])] ?? '') : XlsxStream.unesc(m[2]);
+                        let k = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t.trim());
+                        if (k) return `${k[3]}-${k[2].padStart(2, '0')}-${k[1].padStart(2, '0')}` >= desde.iso;
+                        k = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.trim());
+                        return k ? `${k[1]}-${k[2]}-${k[3]}` >= desde.iso : true;
+                    }
+                    const v = Number(m[2]); return !(v > 1 && v < desde.min);
+                };
                 const cellRe = /<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
                 const parseRow = (xml) => {
                     const out = []; let m; cellRe.lastIndex = 0;
@@ -151,6 +167,7 @@ export const XlsxStream = {
                             const q = xml.match(quickRe);
                             if (!q || !/\bt="s"/.test(q[1]) || !quickIdx.has(q[2])) continue;
                         }
+                        if (n !== 1 && desde && desde.col !== null && !fechaFila(xml)) continue;
                         if (onRow(parseRow(xml), n) === false) { reader.cancel().catch(() => {}); return; }
                     }
                     buf = buf.slice(pos);
@@ -329,6 +346,8 @@ export const identificar = (nombreArchivo) => {
 export const ORDEN = ['horario', 'prod', 'logs', 'colas', 'c20', 'h20', 'tipif', 'nps', 'notas', 'llamadas'];
 
 const progreso = (op, txt) => async (pct) => { if (op?.onProgress) await op.onProgress(pct, txt); };
+/** Sincronización de solo lo nuevo: op.desde (AAAA-MM-DD) → se leen solo las filas desde esa fecha. */
+const corteDe = (op) => op?.desde ? { col: null, iso: op.desde, min: (Date.parse(op.desde + 'T00:00:00Z') / 86400000) + 25569 } : null;
 
 /** Colas por horario: hoja "Base CC Hora". Clave fecha|hora|área → [tot, at, ns, abR, abC, abN, conversación(s), espera(s)] */
 export async function leerColas(file, op = {}) {
@@ -336,6 +355,7 @@ export async function leerColas(file, op = {}) {
     const hoja = hojaCon(libro, ['Base CC Hora'], n => /base/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "Base CC Hora".');
     const datos = new Map(), colas = new Set(); let C = null, filas = 0;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -347,7 +367,7 @@ export async function leerColas(file, op = {}) {
                 abN: columna(H, 'Llamadas Abandonadas (No consideradas)'),
                 conv: columna(H, 'Tiempo de Conversación'), espera: columna(H, 'Tiempo Prom. en Cola')
             };
-            exigir(C, hoja); return;
+            exigir(C, hoja); if (corte) corte.col = C.fecha; return;
         }
         const f = fechaIso(r[C.fecha]); if (!f) return;
         const hm = /^(\d{1,2})/.exec(String(r[C.hora] ?? '')); if (!hm) return;
@@ -359,7 +379,7 @@ export async function leerColas(file, op = {}) {
         v[0] += num(r[C.tot]); v[1] += at; v[2] += num(r[C.ns]); v[3] += num(r[C.abR]); v[4] += num(r[C.abC]); v[5] += num(r[C.abN]);
         v[6] += secs(r[C.conv]); v[7] += secs(r[C.espera]) * at;
         datos.set(k, v);
-    }, { onProgress: progreso(op, 'Leyendo llamadas por hora') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo llamadas por hora') });
     return { fuente: 'colas', datos, colas: [...colas], filas };
 }
 
@@ -379,12 +399,13 @@ export async function leer20s(file, op = {}) {
     const hoja = hojaCon(libro, ['BD', 'BDMétricas', 'Base Metrica 20S'], n => /20 ?s|base/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja de datos del servicio a 20 s.');
     const datos = new Map(); let C = null, filas = 0;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { fecha: columna(H, 'Fecha'), cola: columna(H, 'Cola'), tot: columna(H, 'Llamadas Totales'), at: columna(H, 'Llamadas Atendidas (Operador)'),
                 ns: columna(H, 'Llamadas Atendidas (Operador < Nivel de Servicio)'), abN: columna(H, 'Llamadas Abandonadas (No consideradas)') };
-            exigir(C, hoja); return;
+            exigir(C, hoja); if (corte) corte.col = C.fecha; return;
         }
         const f = fechaIso(r[C.fecha]); if (!f) return;
         const cola = limpio(r[C.cola]); if (!cola) return;
@@ -393,7 +414,7 @@ export async function leer20s(file, op = {}) {
         const v = datos.get(k) || [0, 0, 0, 0];
         v[0] += num(r[C.tot]); v[1] += num(r[C.at]); v[2] += num(r[C.ns]); v[3] += num(r[C.abN]);
         datos.set(k, v);
-    }, { onProgress: progreso(op, 'Leyendo servicio a 20 s') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo servicio a 20 s') });
     return { fuente: 'c20', datos, filas };
 }
 
@@ -483,6 +504,7 @@ export async function leerProd(file, op = {}) {
     const datos = new Map(); let C = null, filas = 0;
     const ci = [], totales = new Map();
     const cc = [], calT = new Map(), calH = new Map();   // para la app de calidad
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -490,6 +512,7 @@ export async function leerProd(file, op = {}) {
                 fecha: columna(H, 'Fecha 2', true), fecha2: columna(H, 'Fecha'), rango: columna(H, 'Rango Horario') };
             if (C.fecha === -1) C.fecha = C.fecha2;
             exigir(horaria ? { Usuario: C.usuario, Fecha: C.fecha } : { 'Usuario #': C.id, Fecha: C.fecha, 'Rango Horario': C.rango }, hoja);
+            if (corte) corte.col = C.fecha >= 0 ? C.fecha : C.fecha2;
             PROD_CAMPOS.forEach(([f, col, last], i) => { ci[i] = columna(H, col, last); });
             CAL_PROD.forEach(([, col], i) => { cc[i] = columna(H, col); });
             if (ci[0] === -1 || ci[5] === -1) throw new Error(`En la hoja "${hoja}" faltan las columnas "Llamadas Conectadas" o "Login".`);
@@ -527,7 +550,7 @@ export async function leerProd(file, op = {}) {
         const o = asesores.get(id), cola = C.cola !== -1 ? limpio(r[C.cola]) : '';
         if (!o) asesores.set(id, { nombre: nombreDe(r[C.usuario]), origen: cola, datos: false });
         else if (cola && (!o.origen || norm(o.origen) === 'pendiente')) { o.origen = cola; o.datos = false; }
-    }, { quick: horaria ? null : { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
+    }, { desde: corte, quick: horaria ? null : { col: 2, values: new Set(['Total']) }, onProgress: progreso(op, 'Leyendo productividad') });
     for (const [k, v] of totales) datos.set(k, v);   // la fila "Total" del día manda sobre la suma de horas
     // TMO del día = conversación entrante ÷ llamadas entrantes (igual al TMO del reporte anterior; «atención» es solo el timbrado)
     const iT = PROD_CAMPOS.findIndex(c => c[0] === 'tmo'), iA = PROD_CAMPOS.findIndex(c => c[0] === 'convE'), iL = PROD_CAMPOS.findIndex(c => c[0] === 'llamE');
@@ -550,12 +573,13 @@ export async function leerNotas(file, op = {}) {
     const hoja = hojaCon(libro, ['BD llamadas'], n => /bd/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "BD llamadas".');
     const datos = new Map(), equipos = new Map(), porLlamada = new Map(); let C = null, filas = 0;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { equipo: columna(H, 'Equipo'), agente: columna(H, 'Agente'), fecha: columna(H, 'Fecha y hora'), nota: columna(H, 'Calificación Sento AI'),
                 archivo: columna(H, 'Nombre de archivo'), linea: columna(H, 'Línea cliente') };
-            exigir({ Equipo: C.equipo, Agente: C.agente, 'Fecha y hora': C.fecha, 'Calificación Sento AI': C.nota }, hoja); return;
+            exigir({ Equipo: C.equipo, Agente: C.agente, 'Fecha y hora': C.fecha, 'Calificación Sento AI': C.nota }, hoja); if (corte) corte.col = C.fecha; return;
         }
         const nota = Number(r[C.nota]); if (r[C.nota] === undefined || r[C.nota] === '' || isNaN(nota)) return;
         const f = fechaIso(r[C.fecha]); if (!f) return;
@@ -573,7 +597,7 @@ export async function leerNotas(file, op = {}) {
         }
         const eq = limpio(r[C.equipo]);
         if (eq) { const e = equipos.get(nombre) || {}; e[eq] = (e[eq] || 0) + 1; equipos.set(nombre, e); }
-    }, { onProgress: progreso(op, 'Leyendo notas de calidad') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo notas de calidad') });
     // Equipo más frecuente de cada asesor
     const equipo = new Map([...equipos].map(([n, e]) => [n, Object.entries(e).sort((a, b) => b[1] - a[1])[0][0]]));
     return { fuente: 'notas', datos, equipo, porLlamada, filas, hojas };
@@ -585,6 +609,7 @@ export async function leerNps(file, op = {}) {
     const hoja = hojaCon(libro, ['Base'], n => /base/i.test(n));
     if (!hoja) throw new Error('No encontré la hoja "Base".');
     const datos = new Map(), porArea = new Map(), asesores = new Map(), porLlamada = new Map(); let C = null, filas = 0, nueva = false;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
@@ -595,7 +620,7 @@ export async function leerNps(file, op = {}) {
             nueva = C.pre1 !== -1;
             exigir(nueva ? { FECHA_INICIO_LLAMADA: C.fecha, AGENTE: C.agente, PRE1: C.pre1, PRE2: C.pre2 }
                 : { FECHA_INICIO_LLAMADA: C.fecha, AGENTE: C.agente, Cola: C.cola, Promotor: C.p, Neutro: C.ne, Detractor: C.de, 'No Responde': C.nr, 'SE Resuelve': C.si, 'No se Resuelve': C.no }, hoja);
-            return;
+            if (corte) corte.col = C.fecha; return;
         }
         const f = fechaIso(r[C.fecha]); if (!f) return;
         filas++;
@@ -616,7 +641,7 @@ export async function leerNps(file, op = {}) {
         const a = asesores.get(id) || { nombre: nombreDe(r[C.agente]), colas: {} };
         const cola = limpio(r[C.cola]); if (cola) a.colas[cola] = (a.colas[cola] || 0) + 1;
         asesores.set(id, a);
-    }, { onProgress: progreso(op, 'Leyendo encuestas NPS') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo encuestas NPS') });
     // Área de cada asesor: la cola donde más encuestas tuvo
     for (const a of asesores.values()) { a.origen = Object.entries(a.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || ''; delete a.colas; }
     return { fuente: 'nps', datos, porArea, asesores, porLlamada, filas };
@@ -680,11 +705,12 @@ export async function leerLogs(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['Base'], n => /base|log/i.test(n)) || libro.sheetNames[0];
     const datos = new Map(), asesores = new Map(), cx = new Map(); let C = null, filas = 0;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { id: columna(H, 'ID Agente'), ag: columna(H, 'Agente'), ini: columna(H, 'Inicio'), fin: columna(H, 'Fin'), dur: columna(H, ['Duración', 'Duracion']), est: columna(H, 'Estado') };
-            exigir(C, hoja); return;
+            exigir(C, hoja); if (corte) corte.col = C.ini; return;
         }
         const id = String(r[C.id] ?? '').trim(); if (!/^\d{3,6}$/.test(id)) return;
         const a = fechaHora(r[C.ini]); if (!a) return;
@@ -710,7 +736,7 @@ export async function leerLogs(file, op = {}) {
         }
         datos.set(k, v);
         if (!asesores.has(id)) asesores.set(id, { nombre: nombreDe(r[C.ag]), origen: '' });
-    }, { onProgress: progreso(op, 'Leyendo logs de estados') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo logs de estados') });
     return { fuente: 'logs', datos, asesores, filas, cx };
 }
 
@@ -718,12 +744,14 @@ export async function leerLogs(file, op = {}) {
 export async function leerTipif(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = libro.sheetNames[0];
-    const porLlamada = new Map(), reclamos = new Set(), idx = new Map(), motivos = []; let C = null, filas = 0;
+    // En la sincronización de solo lo nuevo se parte de los motivos ya guardados: cada uno conserva su número
+    const porLlamada = new Map(), reclamos = new Set(), motivos = [...(op.motivos || [])], idx = new Map(motivos.map((m, i) => [m, i])); let C = null, filas = 0;
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { cat: columna(H, ['Categoria', 'Categoría']), sub: columna(H, ['Sub Categoria', 'Sub Categoría']), mot: columna(H, 'Motivo'), id: columna(H, 'ID Llamada') };
-            exigir(C, hoja); return;
+            exigir(C, hoja); if (corte) corte.col = columna(H, 'Inicio'); return;
         }
         const cat = limpio(r[C.cat]); if (!cat) return;
         const id = String(r[C.id] ?? '').trim(); if (!id) return;
@@ -734,7 +762,7 @@ export async function leerTipif(file, op = {}) {
         let i = idx.get(etiqueta);
         if (i === undefined) { i = motivos.length; motivos.push(etiqueta); idx.set(etiqueta, i); }
         porLlamada.set(id, i);
-    }, { onProgress: progreso(op, 'Leyendo tipificaciones') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo tipificaciones') });
     return { fuente: 'tipif', porLlamada, reclamos, motivos, filas };
 }
 
@@ -751,12 +779,13 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
     const asesores = new Map(), usadas = new Set(); let C = null, filas = 0, maxAbs = 0;
     const T = ctx.tipif, N = ctx.nps, S = ctx.notas;
     const SUB = { agent: 0, ringing: 1, queued: 2, '': 3, dialing: 4 };
+    const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { id: columna(H, 'IDLLAMADA'), us: columna(H, 'USUARIO'), cola: columna(H, 'COLA'), sub: columna(H, 'SUB_ESTADO'), ani: columna(H, 'ANI_TELEFONO'),
                 ini: columna(H, 'INICIO'), fin: columna(H, 'FIN'), dur: columna(H, 'DURACION_AGENTE'), dir: columna(H, 'DIRECCION') };
-            exigir(C, hoja); return;
+            exigir(C, hoja); if (corte) corte.col = C.ini; return;
         }
         // Entrantes y salientes (las salientes solo cuentan por asesor; recontactos y motivos son de las entrantes)
         const dir = norm(r[C.dir]) === 'entrante' ? 0 : norm(r[C.dir]) === 'saliente' ? 1 : -1;
@@ -780,13 +809,15 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
             if (sub === 0 && COLA_NOMBRE[cola]) o.colas[COLA_NOMBRE[cola]] = (o.colas[COLA_NOMBRE[cola]] || 0) + 1;
             asesores.set(ag, o);
         }
-    }, { onProgress: progreso(op, 'Leyendo llamadas') });
+    }, { desde: corte, onProgress: progreso(op, 'Leyendo llamadas') });
     for (const o of asesores.values()) { o.origen = Object.entries(o.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || ''; delete o.colas; }
     // Recontactos
     // (se excluyen números con más de 50 entrantes en la base: conmutadores, tiendas, números internos)
     const SIETE = 7 * 86400, orden = [], frec = new Map();
     for (let i = 0; i < L.id.length; i++) if (L.dir[i] === 0) frec.set(L.ani[i], (frec.get(L.ani[i]) || 0) + 1);
-    for (let i = 0; i < L.id.length; i++) if (L.dir[i] === 0 && L.ani[i].length >= 8 && frec.get(L.ani[i]) <= 50) orden.push(i);
+    // En la sincronización de solo lo nuevo se suman los números frecuentes de la última completa (con un mes no llegarían a 50)
+    const frecuentes = new Set([...(op.frecuentes || []), ...[...frec].filter(([, n]) => n > 50).map(([a]) => a)]);
+    for (let i = 0; i < L.id.length; i++) if (L.dir[i] === 0 && L.ani[i].length >= 8 && !frecuentes.has(L.ani[i])) orden.push(i);
     orden.sort((x, y) => L.ani[x] < L.ani[y] ? -1 : L.ani[x] > L.ani[y] ? 1 : L.ini[x] - L.ini[y]);
     for (let k = 0; k < orden.length; k++) {
         const i = orden[k]; if (L.sub[i] !== 0) continue;
@@ -802,7 +833,7 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
     }
     const sentoTotal = S ? [...S.porLlamada.values()].reduce((x, l) => x + l.length, 0) : 0;
     const ent = (i) => L.dir[i] === 0;
-    return { fuente: 'llamadas', L, asesores, filas, salientes: L.dir.filter(d => d === 1).length,
+    return { fuente: 'llamadas', L, asesores, filas, frecuentes: [...frecuentes], salientes: L.dir.filter(d => d === 1).length,
         cruce: { tipif: L.mot.filter((x, i) => x >= 0 && ent(i)).length, nps: L.nps.filter((x, i) => x >= 0 && ent(i)).length, notas: L.nota.filter(x => x >= 0).length, sentoTotal } };
 }
 
