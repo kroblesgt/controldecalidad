@@ -130,7 +130,7 @@ export async function custom(el, ctx) {
             </div>
             <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
                 <div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
-            <p class="muted" style="font-size:12px;margin:10px 0 0">Usa el periodo, el área y la empresa de los filtros de arriba. Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
+            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">Usa el periodo, el área y la empresa de los filtros de arriba. Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
         </div></div>
         <div id="cRes" class="content-in"></div>`;
         const cambio = () => { lsSet(`metricas.custom.${S.user.uid}`, CFG); pintarPanel(); calcular(); };
@@ -218,7 +218,7 @@ export async function custom(el, ctx) {
         }
         // Tarjetas
         let html = '';
-        if (comp) html += `<p class="muted" style="font-size:12.5px;margin:0">Comparado con el periodo anterior: del ${esc(fFecha(a0))} al ${esc(fFecha(a1))}.</p>`;
+        if (comp) html += `<p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:0">Comparado con el periodo anterior: del ${esc(fFecha(a0))} al ${esc(fFecha(a1))}.</p>`;
         if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt, anterior: comp ? totalA[k] : null, mejor: MENOR_MEJOR.has(k) ? -1 : 1,
             nota: comp && ok(totalA[k]) ? `Antes: ${fmt(totalA[k])}` : '' })).join('')}</div>`;
         const titulo = dC ? `${meds[0][1]} por ${dF.lbl.toLowerCase()} y ${dC.lbl.toLowerCase()}` : `${meds.map(m => m[1]).join(', ')} por ${dF.lbl.toLowerCase()}`;
@@ -264,7 +264,7 @@ export async function custom(el, ctx) {
             const fmtTip = (c) => { const fmt = dC ? meds[0][2] : (meds[c.datasetIndex] || meds[0])[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };
             if (fuera) {
                 const otros = meds.filter(x => !datasets.some(d => d.label === x[1])).map(x => `«${esc(x[1])}»`);
-                document.getElementById('cG').closest('.card-b').insertAdjacentHTML('beforeend', `<p class="muted" style="font-size:14px;margin:10px 0 0">${otros.join(', ')} ${otros.length === 1 ? 'se mide distinto' : 'se miden distinto'}, por eso ${otros.length === 1 ? 'está' : 'están'} solo en la tabla.</p>`);
+                document.getElementById('cG').closest('.card-b').insertAdjacentHTML('beforeend', `<p class="muted" style="font-size:calc(14px * var(--tx, 1));margin:10px 0 0">${otros.join(', ')} ${otros.length === 1 ? 'se mide distinto' : 'se miden distinto'}, por eso ${otros.length === 1 ? 'está' : 'están'} solo en la tabla.</p>`);
             }
             const etiquetas = grupos.map(g => String(g.etiqueta)), cortas = CFG.filas === 'asesor' ? nombresCortos(etiquetas) : etiquetas;
             grafica(document.getElementById('cG'), {
