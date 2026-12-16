@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -59,7 +59,7 @@ function graficaServicio(canvas, ks, gran, m, m20, ar) {
             ...(ok(metaS) ? [{ type: 'line', label: `Meta de servicio (${fPct(metaS, 0)})`, data: ks.map(() => metaS), borderColor: 'rgba(22,163,74,.6)', borderDash: [6, 5], borderWidth: 2, pointRadius: 0, etiquetas: false }] : [])
         ] },
         options: { layout: { padding: { top: 24 } }, interaction: { mode: 'index', intersect: false }, datasets: { bar: { categoryPercentage: .8, barPercentage: .94 } },
-            scales: { x: { grid: { display: false }, ticks: { font: { size: 12.5, weight: '600' } } }, y: ejePct({ max: 1.05, ticks: { callback: v => v <= 1 ? Math.round(v * 100) + '%' : '' } }) },
+            scales: { x: { grid: { display: false }, ticks: { font: { size: 14, weight: '600' } } }, y: ejePct({ max: 1.05, ticks: { callback: v => v <= 1 ? Math.round(v * 100) + '%' : '' } }) },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => `${c.dataset.label}: ${fPct(c.parsed.y)}`,
                 afterBody: it => { const x = m.get(ks[it[0].dataIndex]); return x ? [`Entrantes: ${fInt(x.tot)} · Atendidas: ${fInt(x.at)} · Abandonadas: ${fInt(x.aband)}`] : []; } } } } }
     });
@@ -261,15 +261,16 @@ export async function productividad(el, ctx) {
             ${kpi({ lbl: 'Hold promedio', icon: 'fa-pause', valor: T.holdProm, anterior: TA.holdProm, fmt: fMS, mejor: -1, nota: 'Por llamada entrante' })}
         </div>
         <div class="grid c2">
-            ${card('Llamadas por asesor', 'Entrantes y salientes conectadas en el periodo', `<div class="chart-box lg" style="height:${Math.max(300, Math.min(filas.length, 40) * 22 + 40)}px"><canvas id="gAse"></canvas></div>`)}
+            ${card('Llamadas por asesor', 'Entrantes y salientes conectadas en el periodo', `<div class="chart-box lg" style="height:${Math.max(320, Math.min(filas.length, 40) * 30 + 60)}px"><canvas id="gAse"></canvas></div>`)}
             ${card('Tendencia del equipo', `Llamadas por hora y TMO por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTend', 'lg'))}
         </div>
-        ${card('Distribución del tiempo', 'Cómo se reparte el tiempo de login de cada asesor (los 25 con más horas)', `<div class="chart-box" style="height:${Math.max(320, Math.min(filas.length, 25) * 28 + 70)}px"><canvas id="gDist"></canvas></div>`)}
+        ${card('Distribución del tiempo', 'Cómo se reparte el tiempo de login de cada asesor (los 25 con más horas)', `<div class="chart-box" style="height:${Math.max(340, Math.min(filas.length, 25) * 34 + 80)}px"><canvas id="gDist"></canvas></div>`)}
         ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>', '<button class="btn sm" id="pCols"></button>')}`;
     const orden = [...filas].filter(f => f.llamE + f.llamS > 0).sort((a, b) => b.llam - a.llam).slice(0, 40);
     grafica(document.getElementById('gAse'), {
-        type: 'bar', data: { labels: orden.map(f => f.nombre), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#93c5fd' }] },
-        options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } } } }
+        type: 'bar', data: { labels: nombresCortos(orden.map(f => f.nombre)), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#93c5fd' }] },
+        options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: LETRA_EJE } } },
+            plugins: { tooltip: { callbacks: { title: it => orden[it[0].dataIndex].nombre } } } }
     });
     const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.prod);
     grafica(document.getElementById('gTend'), {
@@ -285,9 +286,9 @@ export async function productividad(el, ctx) {
         ['pBano', 'Baño', COLOR.teal], ['pDesc', 'Descanso', '#7fb0e6'], ['pCoach', 'Coaching', COLOR.verde], ['pRrss', 'Redes sociales', '#c2417a'], ['pCrm', 'CRM y marcado', COLOR.naranja], ['pTest', 'Testear', '#5b6b82']];
     const dist = [...filas].filter(f => f.login > 0).sort((a, b) => b.login - a.login).slice(0, 25);
     grafica(document.getElementById('gDist'), {
-        type: 'bar', data: { labels: dist.map(f => f.nombre), datasets: SEG.map(([k, l, c]) => ({ label: l, data: dist.map(f => f[k] || 0), backgroundColor: c, fmtEtiqueta: v => Math.round(v * 100) + '%' })) },
-        options: { indexAxis: 'y', scales: { x: { stacked: true, ...ejePct() }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } } },
-            plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.x)} · ${fHM(c.parsed.x * dist[c.dataIndex].login)}` } } } }
+        type: 'bar', data: { labels: nombresCortos(dist.map(f => f.nombre)), datasets: SEG.map(([k, l, c]) => ({ label: l, data: dist.map(f => f[k] || 0), backgroundColor: c, fmtEtiqueta: v => Math.round(v * 100) + '%' })) },
+        options: { indexAxis: 'y', scales: { x: { stacked: true, ...ejePct() }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: LETRA_EJE } } },
+            plugins: { tooltip: { callbacks: { title: it => dist[it[0].dataIndex].nombre, label: c => `${c.dataset.label}: ${fPct(c.parsed.x)} · ${fHM(c.parsed.x * dist[c.dataIndex].login)}` } } } }
     });
     // Todas las columnas de la base, de las más usadas a las menos usadas
     const COLS = [
@@ -660,7 +661,7 @@ export async function tipificaciones(el, ctx) {
             ${kpi({ lbl: 'Motivo principal', icon: 'fa-ranking-star', valor: reales[0] ? reales[0].n : null, nota: reales[0] ? reales[0].motivo.split(' › ').slice(-1)[0] : '—' })}
         </div>
         ${porArea ? `<div class="grid c2">
-            ${card('Motivos más frecuentes', 'Llamadas atendidas por motivo (sin cierres automáticos)', `<div class="chart-box lg" style="height:420px"><canvas id="gMot"></canvas></div>`)}
+            ${card('Motivos más frecuentes', 'Llamadas atendidas por motivo (sin cierres automáticos)', `<div class="chart-box lg" style="height:500px"><canvas id="gMot"></canvas></div>`)}
             ${card('Tendencia', `Reclamos y % tipificadas por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gTip', 'lg'))}
         </div>
         ${card('Por motivo', 'Cada motivo cruzado con recontactos, encuesta y nota de Sento de esas mismas llamadas', '<div id="tMot"></div>')}` :
@@ -670,7 +671,7 @@ export async function tipificaciones(el, ctx) {
         const top = reales.slice(0, 15);
         grafica(document.getElementById('gMot'), {
             type: 'bar', data: { labels: top.map(m => m.motivo.split(' › ').slice(1).join(' › ') || m.motivo), datasets: [{ label: 'Llamadas', data: top.map(m => m.n), backgroundColor: top.map(m => /^reclamo/i.test(m.categoria) ? COLOR.rojo : COLOR.azul) }] },
-            options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => top[it[0].dataIndex].motivo } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 10.5 }, callback: function (v) { const t = this.getLabelForValue(v); return t.length > 40 ? t.slice(0, 38) + '…' : t; } } } } }
+            options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => top[it[0].dataIndex].motivo } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 13, weight: '500' }, callback: function (v) { const t = this.getLabelForValue(v); return t.length > 40 ? t.slice(0, 38) + '…' : t; } } } } }
         });
         const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), g = agrupar(tipa, r => clavePeriodo(r.fecha, ctx.gran));
         const serie = ks.map(k => { const v = g.get(k) || []; const n = v.reduce((s, r) => s + r.n, 0), bad = v.filter(r => r.mot < 0 || esSistema(r.mot)).reduce((s, r) => s + r.n, 0); return { recl: v.reduce((s, r) => s + r.recl, 0), p: n ? (n - bad) / n : null }; });
@@ -751,7 +752,7 @@ export async function recontactos(el, ctx) {
         grafica(document.getElementById('gRM'), {
             type: 'bar', data: { labels: top.map(x => x.motivo.split(' › ').slice(-1)[0]), datasets: [{ label: '% Recontacto', data: top.map(x => x.pRec), backgroundColor: COLOR.naranja }] },
             options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => top[it[0].dataIndex].motivo, label: c => `${fPct(c.parsed.x)} de ${fInt(top[c.dataIndex].ev)} llamadas` } } },
-                scales: { x: ejePct({ max: undefined }), y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 10.5 } } } } }
+                scales: { x: ejePct({ max: undefined }), y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 13, weight: '500' } } } } }
         });
         tabla(document.getElementById('tRM'), [
             { k: 'categoria', lbl: 'Categoría' },
@@ -958,16 +959,16 @@ export async function llamadasAgente(el, ctx) {
             ${kpi({ lbl: 'Salientes no conectadas', icon: 'fa-phone-slash', valor: A.salNC, anterior: P.salNC || null, mejor: -1, nota: `${fInt(A.salInt)} a extensiones o números cortos${A.dial ? ` · ${fInt(A.dial)} en dialing` : ''}` })}
         </div>
         <div class="grid c2">
-            ${card('Entrantes por asesor', 'Atendidas y ringing (le sonó y no contestó)', `<div class="chart-box" style="height:${Math.max(300, Math.min(ases.length, 30) * 26 + 60)}px"><canvas id="gLaE"></canvas></div>`)}
-            ${card('Salientes por asesor', 'Conectadas y no conectadas', `<div class="chart-box" style="height:${Math.max(300, Math.min(ases.length, 30) * 26 + 60)}px"><canvas id="gLaS"></canvas></div>`)}
+            ${card('Entrantes por asesor', 'Atendidas y ringing (le sonó y no contestó)', `<div class="chart-box" style="height:${Math.max(320, Math.min(ases.length, 30) * 32 + 70)}px"><canvas id="gLaE"></canvas></div>`)}
+            ${card('Salientes por asesor', 'Conectadas y no conectadas', `<div class="chart-box" style="height:${Math.max(320, Math.min(ases.length, 30) * 32 + 70)}px"><canvas id="gLaS"></canvas></div>`)}
         </div>
         ${card('Ringing por periodo', `Llamadas que le sonaron a un asesor y no contestó, por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gLaR'))}
         ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha', '<div id="tLa"></div>', '<button class="btn sm" id="laCols"></button>')}`;
     const top = (k) => [...ases].sort((a, b) => b[k] - a[k]).slice(0, 30);
     const barras = (id, lista, sets) => grafica(document.getElementById(id), {
-        type: 'bar', data: { labels: lista.map(f => f.nombre), datasets: sets.map(([k, l, c]) => ({ label: l, data: lista.map(f => f[k] || 0), backgroundColor: c })) },
-        options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } } },
-            interaction: { mode: 'index', intersect: false } }
+        type: 'bar', data: { labels: nombresCortos(lista.map(f => f.nombre)), datasets: sets.map(([k, l, c]) => ({ label: l, data: lista.map(f => f[k] || 0), backgroundColor: c })) },
+        options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: LETRA_EJE } } },
+            interaction: { mode: 'index', intersect: false }, plugins: { tooltip: { callbacks: { title: it => lista[it[0].dataIndex].nombre } } } }
     });
     barras('gLaE', top('at'), [['at', 'Atendidas', COLOR.azul], ['perd', 'Ringing', COLOR.rojo]]);
     barras('gLaS', top('salT'), [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#9aa8bd']]);
