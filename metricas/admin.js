@@ -98,6 +98,7 @@ async function guardarPartes(dsLista, partes, meses, ui = () => {}, [p0, p1] = [
     const nuevos = new Set(partes.map(p => p.id));
     const escribir = partes.filter(p => actuales[p.id]?.h !== p.h);
     const borrar = Object.entries(actuales).filter(([id, p]) => dsLista.includes(p.ds) && meses.has(p.mes) && !nuevos.has(id)).map(([id, p]) => ({ id, ds: p.ds }));
+    // Lotes de hasta 150 partes o 4 MB, uno tras otro (subirlos en paralelo agota la memoria del navegador con lotes grandes)
     let i = 0, hechos = 0;
     while (i < escribir.length) {
         const b = writeBatch(db); let peso = 0, n = 0;
@@ -224,6 +225,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
         hecho += f.size || 1;
         await pausa();
     }
+    const tLect = Date.now();
     // 2) Catálogo de asesores: primero lo que traen las bases, al final el horario (maestro)
     ui('Actualizando el catálogo de asesores…', 61);
     const cat = await cargarCatalogo();
@@ -301,6 +303,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
         const r = await reorganizar(['prod', 'notas', 'nps', 'llam', 'adh'], (t, pct) => ui(t, 97), cat);
         escritas += r.escritas; borradas += r.borradas;
     }
+    const tSub = Date.now();
     // 6) Registro de cada base
     ui('Guardando el registro…', 98);
     const DS_DE = { colas: ['colas'], c20: ['c20'], h20: ['h20'], prod: ['prod'], notas: ['notas'], nps: ['nps'], llamadas: ['det'], tipif: ['tipa'], logs: ['adh'], horario: ['adh'] };
@@ -316,7 +319,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
     await setDoc(doc(db, 'config', 'manifest'), { fuentes, ultimo: { fecha: ahoraIso(), version: F.VERSION_DATOS, completa: rap ? (S.manifest?.ultimo?.completa || null) : ahoraIso(), rapida: rap ? rap.corte : null, cruce, horario: horario ? { emparejados: horario.emparejados, total: horario.total, sinVincular: horario.sinVincular } : null } }, { merge: true });
     await refrescarManifest();
     ui('Listo', 100);
-    return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000), desde: rap?.corte || null };
+    return { bases: ids.length, escritas, borradas, asesoresNuevos: cambios.size, movidos: movidos.size, cruce, horario, seg: Math.round((Date.now() - t0) / 1000), segLect: Math.round((tLect - t0) / 1000), segSub: Math.round((tSub - tLect) / 1000), desde: rap?.corte || null };
 }
 
 // ---------------------------------------------------------------------
@@ -389,7 +392,7 @@ export async function fuentes(el) {
         try {
             const faltan = F.FUENTES.filter(f => !lote.archivos[f.id]).map(f => f.nombre);
             const r = await sincronizarTodo(lote.archivos, ui, lote.handles || {}, { completa });
-            toast(`Listo${r.desde ? ` (lo nuevo, desde el ${fFecha(r.desde)})` : ' (todo el año)'}: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
+            toast(`Listo${r.desde ? ` (lo nuevo, desde el ${fFecha(r.desde)})` : ' (todo el año)'}: ${r.bases} bases en ${r.seg} s (lectura ${r.segLect} s, cruce y subida ${r.segSub} s) · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
         } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; S.sincronizando = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
         ocupado = false; S.sincronizando = false; fuentes(el);
     };
