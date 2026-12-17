@@ -744,16 +744,18 @@ export async function leerLogs(file, op = {}) {
 /** Tipificaciones: motivo de cada llamada (ID de llamada) y reclamos. */
 export async function leerTipif(file, op = {}) {
     const libro = await XlsxStream.open(file);
-    const hoja = libro.sheetNames[0];
     // En la sincronización de solo lo nuevo se parte de los motivos ya guardados: cada uno conserva su número
-    const porLlamada = new Map(), reclamos = new Set(), motivos = [...(op.motivos || [])], idx = new Map(motivos.map((m, i) => [m, i])); let C = null, filas = 0;
+    const porLlamada = new Map(), reclamos = new Set(), motivos = [...(op.motivos || [])], idx = new Map(motivos.map((m, i) => [m, i])); let C = null, filas = 0, error = null, leidas = 0;
     const corte = corteDe(op);
-    await libro.rows(hoja, (r, n) => {
+    // Si el reporte viene partido en varias hojas (como el de llamadas por agente), se leen todas las que traen las columnas
+    for (const hoja of libro.sheetNames) await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { cat: columna(H, ['Categoria', 'Categoría']), sub: columna(H, ['Sub Categoria', 'Sub Categoría']), mot: columna(H, 'Motivo'), id: columna(H, 'ID Llamada') };
-            exigir(C, hoja); if (corte) corte.col = columna(H, 'Inicio'); return;
+            try { exigir(C, hoja); leidas++; } catch (e) { error ||= e; C = null; }
+            if (corte) corte.col = C ? columna(H, 'Inicio') : -1; return;
         }
+        if (!C) return;
         const cat = limpio(r[C.cat]); if (!cat) return;
         const id = String(r[C.id] ?? '').trim(); if (!id) return;
         filas++;
@@ -763,7 +765,8 @@ export async function leerTipif(file, op = {}) {
         let i = idx.get(etiqueta);
         if (i === undefined) { i = motivos.length; motivos.push(etiqueta); idx.set(etiqueta, i); }
         porLlamada.set(id, i);
-    }, { desde: corte, onProgress: progreso(op, 'Leyendo tipificaciones') });
+    }, { desde: corte, onProgress: progreso(op, `Leyendo tipificaciones${libro.sheetNames.length > 1 ? ` (hoja ${hoja})` : ''}`) });
+    if (!leidas) throw error;
     return { fuente: 'tipif', porLlamada, reclamos, motivos, filas };
 }
 
