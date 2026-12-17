@@ -145,10 +145,9 @@ export async function reorganizar(dsLista, ui = () => {}, cat = null) {
                 regs.push({ a, f: `${p.mes}-${String(dia).padStart(2, '0')}`, fila, nombre: o.nombres?.[a0], _area: p.area });
             }
         }
-        const activos = regs.filter(r => cat.get(r.a)?.activo !== false);
-        // Si un asesor quedó dos veces el mismo día (por un vínculo), se suman sus valores
+        // Si un asesor quedó dos veces el mismo día (por un vínculo), se suman sus valores. Los ocultos se guardan aparte (particionar)
         const unidos = new Map();
-        for (const r of activos) {
+        for (const r of regs) {
             const k = `${r.a}|${r.f}`, u = unidos.get(k);
             if (!u) { unidos.set(k, { ...r, fila: [...r.fila] }); continue; }
             r.fila.forEach((x, j) => { u.fila[j] = (ds === 'prod' && F.PROD_CAMPOS[j]?.[0] === 'tmo') ? Math.max(u.fila[j], x) : u.fila[j] + x; });
@@ -291,8 +290,8 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
         let desde = null, hasta = null;
         for (const r of todos) { if (!desde || r.f < desde) desde = r.f; if (!hasta || r.f > hasta) hasta = r.f; }
         rango[ds] = [desde, hasta];
-        const filtrados = F.POR_ASESOR.has(ds) ? todos.filter(r => cat.get(r.a)?.activo !== false) : todos;   // «cal» lleva a todos (la app de calidad elige a los suyos)
-        const partes = F.particionar(ds, filtrados, cat, r => F.areaDe(r.equipo || cat.get(r.a)?.origen || ''));
+        // Se guarda todo: los asesores sin área van a «Otras áreas», sin empresa a «Sin asignar» y los ocultos en partes aparte
+        const partes = F.particionar(ds, todos, cat, r => F.areaDe(r.equipo || cat.get(r.a)?.origen || ''));
         const p0 = 66 + Math.round(i / lista.length * 31), p1 = 66 + Math.round((i + 1) / lista.length * 31);
         const r = await guardarPartes([ds], partes, new Set(partes.map(p => p.mes)), (t, pct) => ui(`${NOMBRE_DS[ds] || ds}: ${t}`, pct), [p0, p1]);
         escritas += r.escritas; borradas += r.borradas;
@@ -481,7 +480,7 @@ export async function asesores(el) {
                 <button class="btn sm" id="bAct">Activar</button><button class="btn sm" id="bDes">Ocultar</button>
             </div>
             <div class="tbl-wrap" style="max-height:620px"><table class="tbl" id="atbl"></table></div>
-            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">«Ocultar» quita de los reportes a quien no atiende llamadas (team leaders, coordinadores, usuarios de prueba); si después lo vuelves a activar, sus datos regresan con la siguiente sincronización. Los nombres de Sento que no se pudieron unir con un código de Neotel aparecen como «Sin código»: usa «Vincular» para indicar quién es.</p>
+            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">«Ocultar» quita de los reportes a quien no atiende llamadas (team leaders, coordinadores, usuarios de prueba). Sus datos no se borran: quedan guardados aparte y quien puede ver todo los consulta en el Análisis personalizado; si lo vuelves a activar, regresan a los reportes al guardar. Los nombres de Sento que no se pudieron unir con un código de Neotel aparecen como «Sin código»: usa «Vincular» para indicar quién es.</p>
         </div></div>`;
     const sel = new Set();
     const val = (a, k) => cambios.get(a.id)?.[k] ?? a[k];
@@ -653,10 +652,10 @@ export async function usuarios(el, tab = 'u') {
     } else {
         cont.innerHTML = `<div class="toolbar"><div class="grow"></div><button class="btn primary sm" id="rnuevo"><i class="fas fa-plus"></i> Nuevo rol</button></div>
             <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Rol</th><th>Módulos</th><th>Áreas</th><th>Empresas</th><th class="c">Exportar</th><th class="c">Sincronizar</th><th class="r">Usuarios</th><th></th></tr></thead><tbody>
-            <tr><td class="name">Administrador</td><td style="white-space:normal;min-width:240px">Todos, incluida la administración</td><td>Todas</td><td>Todas</td><td class="c">Sí</td><td class="c">Sí</td><td class="r">${lista.filter(u => u.rol === 'admin').length}</td><td class="muted">Fijo</td></tr>
+            <tr><td class="name">Administrador</td><td style="white-space:normal;min-width:240px">Todos, incluida la administración</td><td><b>Todo</b></td><td><b>Todo</b> <span class="muted">(con ocultos)</span></td><td class="c">Sí</td><td class="c">Sí</td><td class="r">${lista.filter(u => u.rol === 'admin').length}</td><td class="muted">Fijo</td></tr>
             ${Object.entries(roles).map(([id, r]) => `<tr data-rid="${esc(id)}"><td class="name">${esc(r.nombre)}</td><td style="white-space:normal;min-width:240px">${esc(PERMISOS.filter(p => (r.modulos || []).includes(p.id) || (p.id === 'fuentes' && r.sincronizar)).map(p => p.nombre).join(', ') || '—')}</td>
-                <td>${r.areas?.includes('*') ? 'Todas' : r.areas?.length ? esc(r.areas.map(nombreArea).join(', ')) : '<span class="muted">Se asignan a cada usuario</span>'}</td>
-                <td>${r.empresas?.includes('*') ? 'Todas' : esc((r.empresas || []).map(nombreEmpresa).join(', '))}</td>
+                <td>${r.verTodo ? '<b>Todo</b>' : r.areas?.includes('*') ? 'Todas' : r.areas?.length ? esc(r.areas.map(nombreArea).join(', ')) : '<span class="muted">Se asignan a cada usuario</span>'}</td>
+                <td>${r.verTodo ? '<b>Todo</b> <span class="muted">(con ocultos)</span>' : r.empresas?.includes('*') ? 'Todas' : esc((r.empresas || []).map(nombreEmpresa).join(', '))}</td>
                 <td class="c">${r.exportar ? 'Sí' : 'No'}</td><td class="c">${r.sincronizar ? 'Sí' : 'No'}</td><td class="r">${lista.filter(u => u.rol === id).length}</td>
                 <td><button class="btn sm ghost" data-e><i class="fas fa-pen"></i> Editar</button></td></tr>`).join('')}
             </tbody></table></div>`;
@@ -727,8 +726,12 @@ export async function usuarios(el, tab = 'u') {
                 <div class="field"><label>Nombre del rol</label><input class="input" id="rn" value="${esc(r.nombre)}"></div>
                 <div class="field"><label>Módulos (los mismos del menú)</label>${gruposP.map(g => `<div class="perm-g">${esc(g)}</div><div class="checks">${PERMISOS.filter(p => p.grupo === g).map(p => `<label class="check" title="${esc(p.hint || '')}"><input type="checkbox" name="mod" value="${p.id}" ${tiene(p.id) ? 'checked' : ''}> ${esc(p.nombre)}</label>`).join('')}</div>`).join('')}
                     <span class="hint">«Llamadas y servicio», «Detalle por llamada» y el NPS por cola solo se muestran a roles que ven todas las empresas. «Asesores» necesita también «Fuentes de datos». Con «Usuarios y roles» no se pueden crear ni cambiar administradores.</span></div>
+                <div class="field"><label class="check" style="font-weight:600"><input type="checkbox" id="rvt" ${r.verTodo ? 'checked' : ''}> Ver todo</label>
+                    <span class="hint">Todas las áreas y empresas, incluidos los asesores, campañas y grupos sin área o sin empresa y los asesores ocultos (en el Análisis personalizado). Igual que el administrador, pero solo en los módulos marcados arriba.</span></div>
+                <div id="rScope">
                 <div class="field"><label>Áreas</label>${checks('areas', areasConfig(), r.areas || [], 'Todas las áreas')}<span class="hint">Déjalas sin marcar para asignarlas a cada usuario (por ejemplo, Team Leaders).</span></div>
                 <div class="field"><label>Empresas</label>${checks('empresas', F.EMPRESAS, r.empresas || [], 'Todas las empresas')}</div>
+                </div>
                 <div style="display:flex;gap:20px"><label class="check"><input type="checkbox" id="rx" ${r.exportar ? 'checked' : ''}> Puede exportar a Excel</label></div>`,
             botones: [
                 ...(id ? [{ txt: '<i class="fas fa-trash"></i> Eliminar', cls: 'danger', accion: async () => {
@@ -740,10 +743,11 @@ export async function usuarios(el, tab = 'u') {
                 { txt: 'Guardar', cls: 'primary', accion: async (cerrar, mm) => {
                     const nombre = mm.querySelector('#rn').value.trim();
                     if (!nombre) { toast('Escribe el nombre del rol.', 'warn'); return false; }
-                    const empresas = leerChecks(mm, 'empresas');
+                    const verTodo = mm.querySelector('#rvt').checked;
+                    const empresas = verTodo ? ['*'] : leerChecks(mm, 'empresas');
                     if (!empresas.length) { toast('Marca al menos una empresa.', 'warn'); return false; }
                     const modulos = [...mm.querySelectorAll('input[name="mod"]:checked')].map(i => i.value);
-                    const data = { nombre, modulos, areas: leerChecks(mm, 'areas'), empresas, exportar: mm.querySelector('#rx').checked, sincronizar: modulos.includes('fuentes') };
+                    const data = { nombre, modulos, areas: verTodo ? ['*'] : leerChecks(mm, 'areas'), empresas, verTodo, exportar: mm.querySelector('#rx').checked, sincronizar: modulos.includes('fuentes') };
                     const rid = id || F.slug(nombre).slice(0, 30) || 'rol_' + Date.now();
                     if (!id && (rid === 'admin' || roles[rid])) { toast('Ya existe un rol con ese nombre.', 'warn'); return false; }
                     try { await setDoc(doc(db, 'roles', rid), data); toast('Rol guardado.'); usuarios(el, 'r'); }
@@ -752,6 +756,8 @@ export async function usuarios(el, tab = 'u') {
             ]
         });
         enlazarTodas(mr.el);
+        const vt = mr.el.querySelector('#rvt'), alcance = () => { const sc = mr.el.querySelector('#rScope'); sc.style.opacity = vt.checked ? '.45' : ''; sc.style.pointerEvents = vt.checked ? 'none' : ''; };
+        vt.onchange = alcance; alcance();
         // «Asesores» trabaja con las fuentes: al marcarlo se marca también «Fuentes de datos»
         const ca = mr.el.querySelector('input[name="mod"][value="asesores"]'), cf = mr.el.querySelector('input[name="mod"][value="fuentes"]');
         if (ca && cf) { ca.onchange = () => { if (ca.checked) cf.checked = true; }; cf.onchange = () => { if (!cf.checked) ca.checked = false; }; }

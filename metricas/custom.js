@@ -5,8 +5,9 @@ import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } 
 import {
     S, db, $, esc, ok, redondear, fInt, fDec, fPct, fMS, fHM, fNota, fNps, fFecha, clavePeriodo, etiquetaPeriodo, diaSemana, DIAS_L,
     puede, todasEmpresas, nombreArea, nombreEmpresa, esAdmin, meta, Agg, agrupar, Datos, kpi, vacio, tabla, modal, confirmar, toast,
-    grafica, SERIE, ejePct, lsGet, lsSet, periodoAnterior, nombresCortos, LETRA_EJE } from './core.js';
-import { cargarMotivos, motivoDe, COLA_TXT, SUB_TXT } from './paginas.js';
+    grafica, SERIE, ejePct, lsGet, lsSet, periodoAnterior, nombresCortos, LETRA_EJE, verTodo, areasVisibles, empresasVisibles } from './core.js';
+import { cargarMotivos, motivoDe, COLA_TXT, SUB_TXT, campanaDe, grupoDe, listaCampanas, listaGrupos } from './paginas.js';
+import { norm, POR_ASESOR } from './fuentes.js';
 
 // ---------------------------------------------------------------------
 // Catálogo: fuentes, dimensiones y medidas
@@ -24,6 +25,9 @@ const DIM = {
     categoria: { lbl: 'Categoría', fn: r => r.mot >= 0 ? motivoDe(r.mot).split(' › ')[0] : 'Sin tipificar', txt: k => k },
     motivo: { lbl: 'Motivo', fn: r => motivoDe(r.mot), txt: k => k },
     cola: { lbl: 'Cola', fn: r => r.cola, txt: k => COLA_TXT[k] || `Cola ${k}` },
+    grupo: { lbl: 'Grupo de Neotel', fn: r => grupoDe(r.grp) || '(sin grupo)', txt: k => k },
+    campana: { lbl: 'Campaña', fn: r => campanaDe(r.camp) || '(sin campaña)', txt: k => k },
+    tipo: { lbl: 'Entrante o saliente', fn: r => r.dir === 1 ? 'Saliente' : 'Entrante', txt: k => k },
     estado: { lbl: 'Estado de la llamada', fn: r => r.sub, txt: k => SUB_TXT[k] || '—' }
 };
 const aggDet = (rows) => {
@@ -64,13 +68,56 @@ const FUENTES = [
     { id: 'adh', lbl: 'Adherencia al horario', ds: 'adh', agg: rows => Agg.adh(rows, meta('tolerancia') ?? 5), req: () => puede('adherencia') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['puntualidad', '% Días puntuales', fPct], ['tardes', 'Entradas tarde', fInt], ['minTarde', 'Minutos tarde', fInt], ['antes', 'Salidas antes', fInt], ['minAntes', 'Minutos antes', fInt],
         ['aus', 'Programado sin conexión', fInt], ['dias', 'Días programados', fInt], ['pConect', '% Conectado vs programado', fPct]] },
-    { id: 'det', lbl: 'Detalle por llamada (máx. 31 días)', ds: 'det', agg: aggDet, req: () => puede('detalle') && todasEmpresas(), dims: [...T, 'hora', 'area', 'cola', 'asesor', 'estado', 'categoria', 'motivo'], medidas: [
+    { id: 'det', lbl: 'Detalle por llamada (máx. 31 días)', ds: 'det', agg: aggDet, req: () => puede('detalle') && todasEmpresas(), dims: [...T, 'hora', 'area', 'cola', 'grupo', 'campana', 'tipo', 'asesor', 'estado', 'categoria', 'motivo'], medidas: [
         ['llamadas', 'Llamadas', fInt], ['atendidas', 'Atendidas', fInt], ['noAt', 'No atendidas', fInt], ['recl', 'Reclamos', fInt], ['rec', 'Recontactos', fInt], ['frcReal', 'FRC real', fPct],
         ['encuestas', 'Encuestas', fInt], ['nps', 'NPS', fNps], ['detr', 'Detractores', fInt], ['nota', 'Nota Sento', fNota], ['durProm', 'Duración promedio', fMS]] }
 ];
 const GRAFICAS = [['bar', 'Barras'], ['barh', 'Barras horizontales'], ['line', 'Líneas'], ['none', 'Sin gráfica']];
 const LIMITES = [[0, 'Todos'], [10, 'Primeros 10'], [20, 'Primeros 20'], [50, 'Primeros 50']];
-const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true, comparar: true, porcentajes: true });
+// Filtros propios del reporte (vacío = todos): áreas, empresas, asesores y, en el detalle por llamada, tipo, campañas y grupos
+const FILTROS0 = () => ({ areas: [], emps: [], asesores: [], tipo: '', campanas: [], grupos: [], ocultos: false });
+const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true, comparar: true, porcentajes: true, ...FILTROS0() });
+
+/**
+ * Lista para elegir varios (áreas, asesores, campañas…): se abre junto al botón; sin marcar ninguno = todos.
+ * opciones: () => [[valor, texto, detalle]]; sel: () => valores elegidos; alCambiar(valores) se llama con cada cambio.
+ */
+function multiSel(boton, { titulo, opciones, sel, buscar = false, alCambiar }) {
+    boton.onclick = (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.colsel').forEach(x => x.remove());
+        const pan = document.createElement('div'); pan.className = 'colsel';
+        const ops = opciones(), cur = new Set(sel().map(String));
+        let q = '';
+        pan.innerHTML = `<div class="colsel-h"><b>${esc(titulo)}</b><button class="btn ghost sm" data-x aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>
+            ${buscar ? '<input class="input sm" data-q placeholder="Buscar por nombre o código…" style="margin-bottom:8px">' : ''}
+            <div class="colsel-p"><button class="btn sm" data-todos>Todos</button>${buscar ? '<button class="btn sm" data-vis>Marcar los que se ven</button>' : ''}</div>
+            <p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:0 0 6px">Sin marcar ninguno se incluyen todos.</p>
+            <div class="colsel-l" data-l></div>`;
+        const lista = pan.querySelector('[data-l]');
+        const visibles = () => { const t = norm(q); return ops.filter(o => !t || norm(`${o[1]} ${o[2] || ''} ${o[0]}`).includes(t)); };
+        const avisar = () => alCambiar(ops.map(o => o[0]).filter(v => cur.has(String(v))));
+        const pintar = () => {
+            const vis = visibles();
+            lista.innerHTML = vis.length ? vis.map(([v, t, d]) => `<label class="check"><input type="checkbox" value="${esc(String(v))}" ${cur.has(String(v)) ? 'checked' : ''}> <span>${esc(t)}${d ? ` <small class="muted">${esc(d)}</small>` : ''}</span></label>`).join('')
+                : `<p class="muted" style="margin:6px 0">${ops.length ? 'Sin coincidencias.' : 'No hay opciones en este periodo.'}</p>`;
+            lista.querySelectorAll('input').forEach(i => i.onchange = () => { if (i.checked) cur.add(i.value); else cur.delete(i.value); avisar(); });
+        };
+        pan.querySelector('[data-x]').onclick = () => pan.remove();
+        pan.querySelector('[data-todos]').onclick = () => { cur.clear(); pintar(); avisar(); };
+        if (buscar) {
+            const inp = pan.querySelector('[data-q]'); inp.oninput = () => { q = inp.value; pintar(); };
+            pan.querySelector('[data-vis]').onclick = () => { visibles().forEach(o => cur.add(String(o[0]))); pintar(); avisar(); };
+            setTimeout(() => inp.focus(), 0);
+        }
+        pintar();
+        document.body.appendChild(pan);
+        const r = boton.getBoundingClientRect();
+        if (window.innerWidth > 760) { pan.style.top = (r.bottom + window.scrollY + 6) + 'px'; pan.style.left = Math.max(12, Math.min(r.left, window.innerWidth - 352)) + 'px'; }
+        const fuera = (ev) => { if (!pan.contains(ev.target) && ev.target !== boton && !boton.contains(ev.target)) { pan.remove(); document.removeEventListener('click', fuera); } };
+        setTimeout(() => document.addEventListener('click', fuera), 0);
+    };
+}
 // Indicadores donde un valor más bajo es mejor (para pintar la variación en verde o rojo)
 const MENOR_MEJOR = new Set(['tmo', 'abandono', 'aband', 'asa', 'pOcio', 'pAdmin', 'pBano', 'rec', 'recl', 'pRecl', 'tardes', 'minTarde', 'antes', 'minAntes', 'aus', 'perd', 'perdE', 'detr', 'de', 'noAt', 'holdProm', 'acwProm']);
 const esPuntos = (fmt) => fmt === fPct || fmt === fNota || fmt === fNps;
@@ -102,12 +149,15 @@ let CFG = null, VISTA = null;
 export async function custom(el, ctx) {
     const fuentes = FUENTES.filter(f => f.req());
     if (!fuentes.length) { el.innerHTML = vacio('Sin datos disponibles', 'Tu rol no tiene módulos con datos para analizar.', 'fa-lock'); return; }
-    CFG = CFG || lsGet(`metricas.custom.${S.user.uid}`, null) || nueva();
+    CFG = { ...FILTROS0(), ...(CFG || lsGet(`metricas.custom.${S.user.uid}`, null) || nueva()) };
     if (!fuentes.some(f => f.id === CFG.fuente)) CFG = { ...nueva(), fuente: fuentes[0].id, filas: fuentes[0].dims.includes('asesor') ? 'asesor' : 'fecha', medidas: [fuentes[0].medidas[0][0]] };
     let vistas = [];
-    try { vistas = await listarVistas(); } catch (e) { console.warn('Vistas', e); }
+    try { [vistas] = await Promise.all([listarVistas(), cargarMotivos()]); } catch (e) { console.warn('Vistas', e); }
     if (!ctx.vigente()) return;
     const F = () => FUENTES.find(f => f.id === CFG.fuente);
+    const usaAse = () => F().dims.includes('asesor'), usaEmp = () => F().dims.includes('empresa');
+    const hayFiltros = () => CFG.areas.length || CFG.emps.length || CFG.asesores.length || CFG.tipo || CFG.campanas.length || CFG.grupos.length || CFG.ocultos;
+    let ASES = new Map();   // asesores del periodo: código → { n: nombre, d: detalle }
     const opt = (lista, sel) => lista.map(([v, t]) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
     const pintarPanel = () => {
         const f = F();
@@ -129,12 +179,50 @@ export async function custom(el, ctx) {
                 <div class="fgrp"><label>Comparativo</label><label class="check" style="height:32px"><input type="checkbox" id="cComp" ${CFG.comparar ? 'checked' : ''}> Contra el periodo anterior</label></div>
                 <div class="fgrp"><label>Porcentajes</label><label class="check" style="height:32px"><input type="checkbox" id="cPct" ${CFG.porcentajes ? 'checked' : ''}> ${CFG.columnas ? '% de cada fila' : '% del total'}</label></div>
             </div>
+            <div class="fgrp" style="margin-top:14px"><label>Filtrar el reporte</label>
+                <div class="cfiltros">
+                    <button class="btn sm cf" id="cfAreas"></button>
+                    ${usaEmp() && (empresasVisibles().length > 1 || CFG.ocultos) ? '<button class="btn sm cf" id="cfEmps"></button>' : ''}
+                    ${usaAse() ? '<button class="btn sm cf" id="cfAses"></button>' : ''}
+                    ${f.id === 'det' ? `<select class="select sm" id="cfTipo">${opt([['', 'Entrantes y salientes'], ['ent', 'Solo entrantes'], ['sal', 'Solo salientes']], CFG.tipo)}</select>
+                        ${listaCampanas().length ? '<button class="btn sm cf" id="cfCamp"></button>' : ''}${listaGrupos().length ? '<button class="btn sm cf" id="cfGrp"></button>' : ''}` : ''}
+                    ${verTodo() && POR_ASESOR.has(f.ds) ? `<label class="check" title="Asesores marcados como ocultos en «Asesores» (team leaders, usuarios de prueba…)"><input type="checkbox" id="cfOcu" ${CFG.ocultos ? 'checked' : ''}> Incluir asesores ocultos</label>` : ''}
+                    <button class="btn sm ghost" id="cfQuitar" ${hayFiltros() ? '' : 'hidden'}><i class="fas fa-filter-circle-xmark"></i> Quitar filtros</button>
+                </div></div>
             <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
                 <div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
-            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">Usa el periodo, el área y la empresa de los filtros de arriba. Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
+            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">Usa el periodo de los filtros de arriba; las áreas, empresas y asesores se eligen en «Filtrar el reporte». Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
         </div></div>
         <div id="cRes" class="content-in"></div>`;
         const cambio = () => { lsSet(`metricas.custom.${S.user.uid}`, CFG); pintarPanel(); calcular(); };
+        // Filtros: se aplican al momento, sin volver a dibujar el panel (la lista abierta sigue en su lugar)
+        let espera = null;
+        const cambioFiltro = (inmediato = false) => { lsSet(`metricas.custom.${S.user.uid}`, CFG); pintarFiltrosBtn(); clearTimeout(espera); espera = setTimeout(calcular, inmediato ? 0 : 450); };
+        const nombres = (vals, dic, todos) => !vals.length ? `<b>${todos}</b>` : vals.length <= 2 ? `<b>${esc(vals.map(dic).join(', '))}</b>` : `<b>${vals.length} elegidos</b>`;
+        const pintarFiltrosBtn = () => {
+            const b = (id, icon, lbl, html, activo) => { const x = $(id, el); if (x) { x.innerHTML = `<i class="fas ${icon}"></i> ${lbl}: ${html}`; x.classList.toggle('on', activo); } };
+            b('#cfAreas', 'fa-layer-group', 'Áreas', nombres(CFG.areas, nombreArea, 'Todas'), CFG.areas.length > 0);
+            b('#cfEmps', 'fa-building', 'Empresas', nombres(CFG.emps, nombreEmpresa, 'Todas'), CFG.emps.length > 0);
+            b('#cfAses', 'fa-user', 'Asesores', nombres(CFG.asesores.map(x => x.n || x.a), x => x, 'Todos'), CFG.asesores.length > 0);
+            b('#cfCamp', 'fa-bullhorn', 'Campañas', nombres(CFG.campanas, campanaDe, 'Todas'), CFG.campanas.length > 0);
+            b('#cfGrp', 'fa-users-rectangle', 'Grupos', nombres(CFG.grupos, grupoDe, 'Todos'), CFG.grupos.length > 0);
+            const q = $('#cfQuitar', el); if (q) q.hidden = !hayFiltros();
+        };
+        pintarFiltrosBtn();
+        multiSel($('#cfAreas', el), { titulo: 'Áreas', opciones: () => areasVisibles().map(a => [a, nombreArea(a)]), sel: () => CFG.areas, alCambiar: v => { CFG.areas = v; cambioFiltro(); } });
+        if ($('#cfEmps', el)) multiSel($('#cfEmps', el), { titulo: 'Empresas', opciones: () => [...empresasVisibles().map(e => [e, nombreEmpresa(e)]), ...(CFG.ocultos && verTodo() ? [['oculto', 'Asesores ocultos']] : [])],
+            sel: () => CFG.emps, alCambiar: v => { CFG.emps = v; cambioFiltro(); } });
+        if ($('#cfAses', el)) multiSel($('#cfAses', el), { titulo: 'Asesores', buscar: true,
+            // Los del periodo (con los filtros de área y empresa) y los ya elegidos aunque no tengan datos en este periodo
+            opciones: () => { const m = new Map(ASES); CFG.asesores.forEach(x => { if (!m.has(x.a)) m.set(x.a, { n: x.n || x.a, d: 'sin datos en este periodo' }); });
+                return [...m].map(([a, o]) => [a, o.n, o.d || (/^\d+$/.test(a) ? a : '')]).sort((x, y) => x[1].localeCompare(y[1], 'es')); },
+            sel: () => CFG.asesores.map(x => x.a),
+            alCambiar: v => { const n = new Map([...CFG.asesores.map(x => [x.a, x.n]), ...[...ASES].map(([a, o]) => [a, o.n])]); CFG.asesores = v.map(a => ({ a, n: n.get(a) || a })); cambioFiltro(); } });
+        if ($('#cfCamp', el)) multiSel($('#cfCamp', el), { titulo: 'Campañas', opciones: () => listaCampanas(), sel: () => CFG.campanas, alCambiar: v => { CFG.campanas = v.map(Number); cambioFiltro(); } });
+        if ($('#cfGrp', el)) multiSel($('#cfGrp', el), { titulo: 'Grupos de Neotel', buscar: true, opciones: () => listaGrupos(), sel: () => CFG.grupos, alCambiar: v => { CFG.grupos = v.map(Number); cambioFiltro(); } });
+        if ($('#cfTipo', el)) $('#cfTipo', el).onchange = (e) => { CFG.tipo = e.target.value; cambioFiltro(true); };
+        if ($('#cfOcu', el)) $('#cfOcu', el).onchange = (e) => { CFG.ocultos = e.target.checked; if (!CFG.ocultos) CFG.emps = CFG.emps.filter(x => x !== 'oculto'); cambio(); };
+        $('#cfQuitar', el).onclick = () => { Object.assign(CFG, FILTROS0()); cambio(); };
         $('#cFuente', el).onchange = (e) => { const nf = FUENTES.find(x => x.id === e.target.value); CFG.fuente = nf.id; if (!nf.dims.includes(CFG.filas)) CFG.filas = nf.dims.includes('asesor') ? 'asesor' : 'fecha'; if (!nf.dims.includes(CFG.columnas)) CFG.columnas = ''; CFG.medidas = CFG.medidas.filter(m => nf.medidas.some(x => x[0] === m)); if (!CFG.medidas.length) CFG.medidas = [nf.medidas[0][0]]; cambio(); };
         $('#cFilas', el).onchange = (e) => { CFG.filas = e.target.value; if (CFG.columnas === CFG.filas) CFG.columnas = ''; cambio(); };
         $('#cCols', el).onchange = (e) => { CFG.columnas = e.target.value; cambio(); };
@@ -144,7 +232,13 @@ export async function custom(el, ctx) {
         $('#cComp', el).onchange = (e) => { CFG.comparar = e.target.checked; cambio(); };
         $('#cPct', el).onchange = (e) => { CFG.porcentajes = e.target.checked; cambio(); };
         el.querySelectorAll('input[name="cMed"]').forEach(i => i.onchange = () => { const s = [...el.querySelectorAll('input[name="cMed"]:checked')].map(x => x.value); if (!s.length) { i.checked = true; return; } CFG.medidas = F().medidas.map(m => m[0]).filter(m => s.includes(m)); cambio(); });
-        $('#cVista', el).onchange = (e) => { const v = vistas.find(x => x.id === e.target.value); if (!v) return; VISTA = v; CFG = { ...nueva(), ...v.config }; aplicarFiltrosVista(v); };
+        $('#cVista', el).onchange = (e) => {
+            const v = vistas.find(x => x.id === e.target.value); if (!v) return;
+            VISTA = v; CFG = { ...nueva(), ...v.config };
+            if (!v.config.areas && v.filtros?.area && v.filtros.area !== '*') CFG.areas = [v.filtros.area];
+            if (!v.config.emps && v.filtros?.emp && v.filtros.emp !== '*') CFG.emps = [v.filtros.emp];
+            lsSet(`metricas.custom.${S.user.uid}`, CFG); aplicarFiltrosVista(v);
+        };
         $('#cNueva', el).onclick = () => { VISTA = null; CFG = nueva(); if (!fuentes.some(x => x.id === CFG.fuente)) CFG.fuente = fuentes[0].id; cambio(); };
         $('#cGuardar', el).onclick = () => guardar();
         if ($('#cMas', el)) $('#cMas', el).onclick = () => opciones();
@@ -159,7 +253,8 @@ export async function custom(el, ctx) {
         modal({
             titulo: propia ? 'Guardar vista' : 'Guardar como vista',
             cuerpo: `<div class="field"><label>Nombre</label><input class="input" id="vn" value="${esc(VISTA?.nombre || '')}" placeholder="Ej.: TMO semanal de ST"></div>
-                <label class="check"><input type="checkbox" id="vp" ${VISTA?.filtros ? 'checked' : ''}> Guardar también el periodo, área y empresa de los filtros</label>
+                <label class="check"><input type="checkbox" id="vp" ${VISTA?.filtros ? 'checked' : ''}> Guardar también el periodo de los filtros de arriba</label>
+                <p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:4px 0 0 26px">Las áreas, empresas y asesores elegidos en «Filtrar el reporte» siempre se guardan con la vista.</p>
                 <label class="check" style="margin-top:8px"><input type="checkbox" id="vc" ${VISTA?.compartida ? 'checked' : ''}> Compartir con todos los usuarios (cada quien ve solo los datos que su rol permite)</label>`,
             botones: [{ txt: 'Cancelar' }, ...(propia ? [{ txt: 'Guardar como nueva', accion: (c, m) => grabar(m, false) }] : []), { txt: 'Guardar', cls: 'primary', accion: (c, m) => grabar(m, propia) }]
         });
@@ -194,10 +289,19 @@ export async function custom(el, ctx) {
         let desde = ctx.desde; const hasta = ctx.hasta;
         if (f.id === 'det') { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
         const [a0, a1] = periodoAnterior(desde, hasta);
-        const [, rows, prevRows] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, { area: ctx.area, emp: ctx.emp }),
-            CFG.comparar ? Datos.filas(f.ds, a0, a1, { area: ctx.area, emp: ctx.emp }) : []]);
+        const ocultos = CFG.ocultos && verTodo() && POR_ASESOR.has(f.ds);
+        const op = { area: CFG.areas.length === 1 ? CFG.areas[0] : '*', emp: usaEmp() && CFG.emps.length === 1 && CFG.emps[0] !== 'oculto' ? CFG.emps[0] : '*', ocultos };
+        const [, rows0, prev0] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, op), CFG.comparar ? Datos.filas(f.ds, a0, a1, op) : []]);
         if (!ctx.vigente() || !$('#cRes', el)) return;
-        if (!rows.length) { res.innerHTML = vacio('No hay datos con esta selección', 'Prueba con otro periodo, área o fuente de datos.', 'fa-table-cells'); return; }
+        const ases = new Set(CFG.asesores.map(x => x.a)), det = f.id === 'det';
+        const base = (r) => (!CFG.areas.length || CFG.areas.includes(r.area)) && (!usaEmp() || !CFG.emps.length || CFG.emps.includes(r.emp || 'na'))
+            && (!det || ((!CFG.tipo || (CFG.tipo === 'sal') === (r.dir === 1)) && (!CFG.campanas.length || CFG.campanas.includes(r.camp)) && (!CFG.grupos.length || CFG.grupos.includes(r.grp))));
+        const pasa = (r) => base(r) && (!usaAse() || !ases.size || ases.has(r.a));
+        // Asesores que se pueden elegir: los que tienen datos en el periodo con los demás filtros
+        ASES = new Map();
+        if (usaAse()) for (const r of rows0) if (r.a && !ASES.has(r.a) && base(r)) ASES.set(r.a, { n: r.nombre || r.a, d: [nombreArea(r.area), r.emp === 'oculto' ? 'oculto' : '', /^\d+$/.test(r.a) ? r.a : ''].filter(Boolean).join(' · ') });
+        const rows = rows0.filter(pasa), prevRows = prev0.filter(pasa);
+        if (!rows.length) { res.innerHTML = vacio('No hay datos con esta selección', hayFiltros() ? 'Revisa «Filtrar el reporte» o prueba con otro periodo.' : 'Prueba con otro periodo o fuente de datos.', 'fa-table-cells'); return; }
         const dF = DIM[CFG.filas], dC = CFG.columnas ? DIM[CFG.columnas] : null;
         const meds = f.medidas.filter(m => CFG.medidas.includes(m[0]));
         const total = f.agg(rows), comp = CFG.comparar && prevRows.length > 0, totalA = comp ? f.agg(prevRows) : {};

@@ -282,7 +282,7 @@ const AYUDA = {
     adherencia: { para: 'Comparar la hora real de conexión de cada asesor con su horario programado.',
         mide: ['% de días puntuales (con la tolerancia de Metas)', 'Entradas tarde y salidas antes, en días y minutos', 'Días programados sin conexión y días extra', 'Horas conectadas contra horas programadas y tiempo en cada estado'] },
     custom: { para: 'Armar tus propias tablas y gráficas con cualquier base, como una tabla dinámica de Excel, y guardarlas como vistas.',
-        mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Porcentajes: participación de cada fila sobre el total, o de cada columna dentro de la fila', 'Comparativo contra el periodo anterior: valor anterior y variación (en puntos para porcentajes, notas y NPS)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
+        mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Filtra por una o varias áreas, empresas y asesores; en el detalle por llamada, también por campaña, grupo de Neotel y entrantes o salientes', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Porcentajes: participación de cada fila sobre el total, o de cada columna dentro de la fila', 'Comparativo contra el periodo anterior: valor anterior y variación (en puntos para porcentajes, notas y NPS)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
     detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
         mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos', 'Campaña de cada llamada (Distelsa o RRSS) y grupo de Neotel cuando no pasa por una cola'],
         nota: 'Las entrantes y atendidas se cuentan igual que en el Resumen (reporte de colas de Neotel): una llamada transferida cuenta por cada asesor que la atendió y no se incluyen las que no pasan por una cola. «Llamadas distintas» cuenta cada llamada una sola vez.' }
@@ -305,7 +305,9 @@ function pintarFiltros(mod) {
     if (!ANALISIS.has(mod.id)) { box.innerHTML = ''; tg.style.visibility = 'hidden'; document.querySelector('.topbar').classList.remove('filtros-abiertos'); return; }
     tg.style.visibility = '';
     const f = S.filtros, areas = areasVisibles(), emps = empresasVisibles();
-    const verEmp = emps.length > 1 && mod.id !== 'llamadas';
+    // En el Análisis personalizado el área, la empresa y los asesores se eligen dentro del reporte
+    const propios = mod.id === 'custom';
+    const verEmp = emps.length > 1 && mod.id !== 'llamadas' && !propios;
     const grupo = (lbl, html, activo = false) => `<div class="fgrp ${activo ? 'activo' : ''}"><label>${lbl}</label>${html}</div>`;
     const T = tope(), anios = aniosDisponibles(), opt = (v, l, sel) => `<option value="${v}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
     const selAnio = grupo('Año', `<select class="select sm" id="fAnio">${anios.map(y => opt(y, y, f.anio === y)).join('')}</select>`);
@@ -324,9 +326,9 @@ function pintarFiltros(mod) {
         ${grupo('Ver', `<span class="seg" id="fModo">${MODOS.map(([v, l]) => `<button data-v="${v}" class="${f.modo === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
         ${elegir}${paso}
         ${['resumen', 'llamadas'].includes(mod.id) ? grupo('Nivel de servicio', `<span class="seg" id="fNs">${[['15', '15 s'], ['20', '20 s'], ['ambos', 'Ambos']].map(([v, l]) => `<button data-v="${v}" class="${(f.ns || 'ambos') === v ? 'on' : ''}">${l}</button>`).join('')}</span>`) : ''}
-        ${areas.length > 1 ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
+        ${areas.length > 1 && !propios ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
         ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
-        ${!porDefecto || (f.area !== '*' && areas.length > 1) || f.emp !== '*' ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
+        ${!porDefecto || (!propios && ((f.area !== '*' && areas.length > 1) || f.emp !== '*')) ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
     tg.querySelector('.n').classList.toggle('hidden', !$('#fReset'));
     const aplicar = () => { derivar(f); pintarFiltros(mod); guardarFiltros(); mostrar(); };
     if ($('#fReset')) $('#fReset').onclick = () => { f.modo = 'mes'; f.mes = T.slice(0, 7); f.anio = T.slice(0, 4); if (areas.length > 1) f.area = '*'; f.emp = '*'; aplicar(); };
@@ -393,7 +395,7 @@ async function mostrar() {
     limpiarGraficas();
     const ult = Datos.ultimaFecha();
     const f = derivar(S.filtros), r = f._r;
-    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(r.etiqueta)}</b> · comparado con ${esc(r.etiquetaAnt)} · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}${empresasVisibles().length > 1 && mod.id !== 'llamadas' ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
+    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(r.etiqueta)}</b> · comparado con ${esc(r.etiquetaAnt)}${mod.id === 'custom' ? '' : ` · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}`}${empresasVisibles().length > 1 && !['llamadas', 'custom'].includes(mod.id) ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
     pintarAyuda(mod);
     el.innerHTML = ANALISIS.has(mod.id) ? cargando() : '<div class="card"><div class="card-b"><div class="skeleton" style="height:300px"></div></div></div>';
     const ctx = { ...S.filtros, vigente: () => t === turno };

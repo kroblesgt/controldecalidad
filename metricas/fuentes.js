@@ -322,7 +322,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 8;
+export const VERSION_DATOS = 9;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base nueva de Reporte de llamadas por agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante y saliente (todas las hojas del archivo, con campaña y grupo); une las demás bases por ID de llamada y teléfono. Si hay dos archivos de llamadas por agente en la carpeta, se usa el más reciente.' },
@@ -990,7 +990,8 @@ export function particionar(ds, registros, catalogo = new Map(), areaRespaldo = 
         if (POR_ASESOR.has(ds)) {
             const c = catalogo.get(r.a);
             area = c?.area || areaRespaldo(r);
-            emp = c?.empresa || 'na';
+            // Los ocultos no se pierden: van en partes aparte («oculto») que los reportes no leen
+            emp = c?.activo === false ? 'oculto' : c?.empresa || 'na';
         } else area = r.area;
         const id = idParticion(ds, mes, area, emp);
         const g = grupos.get(id) || { id, ds, mes, area, emp, filas: [], nombres: {} };

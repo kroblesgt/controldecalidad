@@ -251,7 +251,7 @@ export const ROLES_BASE = {
 };
 export const areasConfig = () => (S.config?.areas?.length ? S.config.areas : AREAS_BASE);
 export const nombreArea = (id) => areasConfig().find(a => a.id === id)?.nombre || (id === '*' ? 'Todas' : id);
-export const nombreEmpresa = (id) => EMPRESAS.find(e => e.id === id)?.nombre || id;
+export const nombreEmpresa = (id) => id === 'oculto' ? 'Asesores ocultos' : EMPRESAS.find(e => e.id === id)?.nombre || id;
 export const esAdmin = () => S.perfil?.rol === 'admin';
 /** Nivel de servicio que se muestra: 15 s, 20 s o ambos (filtro de arriba). */
 export const verNS = (x) => { const v = S.filtros?.ns || 'ambos'; return v === 'ambos' || v === x; };
@@ -259,9 +259,11 @@ export const puede = (m) => esAdmin() || !!S.rol?.modulos?.includes(m);
 export const puedeSincronizar = () => esAdmin() || !!S.rol?.sincronizar || !!S.rol?.modulos?.includes('fuentes');
 export const puedeExportar = () => esAdmin() || !!S.rol?.exportar;
 const lista = (v) => Array.isArray(v) ? v : [];
+/** «Ver todo»: todas las áreas y empresas, incluidos los asesores sin área, sin empresa u ocultos (administrador o rol con ese permiso). */
+export const verTodo = () => esAdmin() || !!S.rol?.verTodo;
 /** Áreas y empresas que el usuario puede ver ('*' = todas). */
-export const misAreas = () => esAdmin() ? ['*'] : (lista(S.perfil?.areas).length ? S.perfil.areas : lista(S.rol?.areas));
-export const misEmpresas = () => esAdmin() ? ['*'] : (lista(S.perfil?.empresas).length ? S.perfil.empresas : lista(S.rol?.empresas));
+export const misAreas = () => verTodo() ? ['*'] : (lista(S.perfil?.areas).length ? S.perfil.areas : lista(S.rol?.areas));
+export const misEmpresas = () => verTodo() ? ['*'] : (lista(S.perfil?.empresas).length ? S.perfil.empresas : lista(S.rol?.empresas));
 export const todasEmpresas = () => misEmpresas().includes('*');
 export const areasVisibles = () => { const m = misAreas(); return m.includes('*') ? areasConfig().map(a => a.id) : areasConfig().map(a => a.id).filter(a => m.includes(a)); };
 export const empresasVisibles = () => { const m = misEmpresas(); return m.includes('*') ? EMPRESAS.map(e => e.id) : EMPRESAS.map(e => e.id).filter(e => m.includes(e)); };
@@ -427,11 +429,13 @@ export const limpiarCache = () => { Datos.mem.clear(); return Cache.limpiar(); }
 export const Datos = {
     mem: new Map(),
     /** Particiones del manifiesto que cubren el rango, dentro de lo que el usuario puede ver. */
-    partes(ds, desde, hasta, { area = '*', emp = '*' } = {}) {
+    partes(ds, desde, hasta, { area = '*', emp = '*', ocultos = false } = {}) {
         const parts = S.manifest?.parts || {};
         const meses = new Set(mesesEntre(desde, hasta));
         const areas = new Set(area === '*' ? areasVisibles() : [area].filter(a => areasVisibles().includes(a)));
         const emps = new Set(emp === '*' ? empresasVisibles() : [emp].filter(e => empresasVisibles().includes(e)));
+        // Asesores ocultos (team leaders, usuarios de prueba…): sus datos se guardan aparte y solo se leen a pedido de quien ve todo
+        if (ocultos && verTodo() && (emp === '*' || emp === 'oculto')) emps.add('oculto');
         return Object.entries(parts).map(([id, p]) => ({ id, ...p }))
             .filter(p => p.ds === ds && meses.has(p.mes) && areas.has(p.area) && (!p.emp || emps.has(p.emp)));
     },
