@@ -322,7 +322,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 9;
+export const VERSION_DATOS = 10;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base nueva de Reporte de llamadas por agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante y saliente (todas las hojas del archivo, con campaña y grupo); une las demás bases por ID de llamada y teléfono. Si hay dos archivos de llamadas por agente en la carpeta, se usa el más reciente.' },
@@ -705,7 +705,7 @@ const ESTADO_CAMPO = (t) => /login/.test(t) ? 'login' : /admin/.test(t) ? 'admin
 export async function leerLogs(file, op = {}) {
     const libro = await XlsxStream.open(file);
     const hoja = hojaCon(libro, ['Base'], n => /base|log/i.test(n)) || libro.sheetNames[0];
-    const datos = new Map(), asesores = new Map(), cx = new Map(); let C = null, filas = 0;
+    const datos = new Map(), asesores = new Map(), cx = new Map(); let C = null, filas = 0; const vistos = new Set();
     const corte = corteDe(op);
     await libro.rows(hoja, (r, n) => {
         if (n === 1) {
@@ -715,6 +715,11 @@ export async function leerLogs(file, op = {}) {
         }
         const id = String(r[C.id] ?? '').trim(); if (!/^\d{3,6}$/.test(id)) return;
         const a = fechaHora(r[C.ini]); if (!a) return;
+        // Si un día quedó cargado dos veces (una copia con sesiones aún abiertas, «Fin» = 01/01/2000), se toma una sola fila por sesión:
+        // las abiertas (fin antes del inicio) no cuentan y las repetidas (mismo asesor, inicio y estado) se leen una vez
+        const b0 = fechaHora(r[C.fin]);
+        if (b0 && (b0.f < a.f || (b0.f === a.f && b0.s < a.s))) return;
+        const unica = `${id}|${r[C.ini]}|${r[C.est]}`; if (vistos.has(unica)) return; vistos.add(unica);
         {   // App de calidad: [primer login, último logout, primer almuerzo, primer break] en segundos del día
             const est = String(r[C.est] ?? ''), k = `${id}|${a.f}`, e = cx.get(k) || [null, null, null, null], s0 = Math.min(a.s, 86399);
             const pausa = /almuerzo/i.test(est) ? 2 : /descanso|break/i.test(est) ? 3 : -1;
