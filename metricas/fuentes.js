@@ -322,7 +322,7 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 10;
+export const VERSION_DATOS = 11;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
     { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base nueva de Reporte de llamadas por agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante y saliente (todas las hojas del archivo, con campaña y grupo); une las demás bases por ID de llamada y teléfono. Si hay dos archivos de llamadas por agente en la carpeta, se usa el más reciente.' },
@@ -733,8 +733,9 @@ export async function leerLogs(file, op = {}) {
         const b = fechaHora(r[C.fin]);
         filas++;
         const k = `${id}|${a.f}`;
-        const v = datos.get(k) || { ent: null, sal: null, login: 0, admin: 0, bano: 0, alm: 0, desc: 0, coach: 0, rrss: 0, test: 0 };
+        const v = datos.get(k) || { ent: null, sal: null, login: 0, admin: 0, bano: 0, alm: 0, desc: 0, coach: 0, rrss: 0, test: 0, act: null };
         v[campo] += Math.round(secs(r[C.dur]));
+        if (campo !== 'login' && b && b.f === a.f) { const m = Math.floor(b.s / 60); if (v.act === null || m > v.act) v.act = m; }
         if (campo === 'login') {
             const ent = Math.floor(a.s / 60), sal = b && b.f === a.f ? Math.floor(b.s / 60) : null;
             if (v.ent === null || ent < v.ent) v.ent = ent;
@@ -870,6 +871,30 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
  * Arma los conjuntos cruzados: det (detalle por llamada), llam (por asesor y día), tipa (por área, día y motivo)
  * y adh (adherencia al horario). snaps: [{ desde, asesores: { id: dias[7] } }] ordenados por fecha.
  */
+/**
+ * Sesiones que quedaron abiertas: si el logout llega mucho después del fin de turno (o de la última actividad), la salida real es
+ * la última actividad (última llamada o último estado que no es login) o el fin de turno, lo que sea más tarde. Ese tiempo de más
+ * no suma como conexión. Se corrigen los logs (salida y login) y la salida que usa la app de calidad.
+ */
+export function corregirSesionesAbiertas(lg, L, snaps = []) {
+    if (lg._corregido) return; lg._corregido = true;
+    const ult = new Map();   // asesor|día → fin de su última llamada, en minutos
+    if (L) for (let i = 0; i < L.id.length; i++) { if (!L.a[i] || L.sub[i] !== 0) continue; const k = `${L.a[i]}|${L.f[i]}`, m = Math.floor((L.t[i] + (L.dur[i] || 0)) / 60); if (!(ult.get(k) >= m)) ult.set(k, m); }
+    const snapDe = (f) => { let x = null; for (const s of snaps) if (s.desde <= f) x = s; return x; };
+    lg.abiertas = 0;
+    for (const [k, v] of lg.datos) {
+        if (v.sal === null) continue;
+        const [a, f] = k.split('|'), dow = (new Date(f + 'T12:00:00Z').getUTCDay() + 6) % 7, p = snapDe(f)?.asesores?.[a]?.[dow];
+        if (!p) continue;   // solo con horario asignado: sin él no se sabe cuándo debía salir (hay puestos sin llamadas)
+        const act = Math.max(v.act ?? -1, ult.get(k) ?? -1);
+        const limite = Math.max(p[1], act);
+        if (v.sal <= limite + 30) continue;
+        const sobra = (v.sal - limite) * 60;
+        v.salNeotel = v.sal; v.sal = limite; v.login = Math.max(0, v.login - sobra); lg.abiertas++;
+        const x = lg.cx?.get(k); if (x && x[1] !== null) x[1] = Math.min(x[1], limite * 60);
+    }
+}
+
 export function cruzar(lect, snaps = [], areaAsesor = () => 'otras') {
     const out = { det: [], llam: [], tipa: [], adh: [] };
     const ll = lect.llamadas;
@@ -915,6 +940,7 @@ export function cruzar(lect, snaps = [], areaAsesor = () => 'otras') {
         out.tipa = [...porM].map(([k, v]) => { const [f, area, mot] = k.split('|'); return { f, area, fila: [Number(mot), ...v] }; });
     }
     const lg = lect.logs;
+    if (lg) corregirSesionesAbiertas(lg, lect.llamadas?.L, snaps);
     if (lg && snaps.length) {
         const desde = snaps[0].desde;
         let hasta = desde; for (const k of lg.datos.keys()) { const f = k.slice(k.indexOf('|') + 1); if (f > hasta) hasta = f; }
