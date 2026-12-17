@@ -2,7 +2,7 @@
 // Métricas Call Center · arranque, acceso y estructura de la app
 // =====================================================================
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { doc, getDoc, writeBatch, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
     S, auth, db, CONFIGURADO, EMU, $, esc, iniciales, lsGet, lsSet, toast, modal, cargando, vacio, mensajeAuth,
     MODULOS, puedeVerModulo, esAdmin, puedeSincronizar, areasVisibles, empresasVisibles, nombreArea, nombreEmpresa,
@@ -147,6 +147,7 @@ async function cargarSesion(user) {
         S.filtros = filtrosIniciales();
         armarEstructura();
         irA(location.hash.replace(/^#\/?/, '') || 'resumen');
+        escucharCambios();
     } catch (e) {
         console.error(e);
         pantallaSinAcceso('No se pudo cargar tu información: ' + esc(e.message));
@@ -253,7 +254,7 @@ function armarEstructura() {
         m.el.querySelector('#cpass').onclick = async () => { try { await sendPasswordResetEmail(auth, S.perfil.email); toast(`Te enviamos un correo a ${S.perfil.email} para cambiar la contraseña.`); } catch (e) { toast(e.message, 'error'); } };
         m.el.querySelector('#csal').onclick = () => { m.cerrar(); signOut(auth); };
     };
-    window.onhashchange = () => irA(location.hash.replace(/^#\/?/, ''));
+    window.onhashchange = () => { irA(location.hash.replace(/^#\/?/, '')); Version.intentar(); };
 }
 
 // ---------------------------------------------------------------------
@@ -406,12 +407,107 @@ async function mostrar() {
 }
 
 // ---------------------------------------------------------------------
+// Actualización automática (sin tener que presionar F5)
+// · Versión nueva de la app: se revisa cada 3 minutos y al volver a la pestaña. Si cambió, la página se recarga sola
+//   avisando 10 s antes; filtros, columnas elegidas y tamaño de letra se conservan. Si hay algo a medias (sincronizando,
+//   editando en Administración, una ventana abierta o escribiendo), espera a que termine.
+// · Datos nuevos: cuando alguien sincroniza o cambia las metas, la página que se está viendo se vuelve a dibujar.
+// ---------------------------------------------------------------------
+const ARCHIVOS_APP = ['index.html', 'styles.css', 'app.js', 'core.js', 'paginas.js', 'admin.js', 'fuentes.js', 'custom.js'];
+const Version = {
+    huella: null, nueva: false, ultima: 0, pospuesta: 0, cuenta: null,
+    /** Huella de los archivos publicados (etiquetas del servidor; cambian solo si cambia el contenido). */
+    async leer() {
+        try {
+            const hs = await Promise.all(ARCHIVOS_APP.map(async f => {
+                const r = await fetch(new URL(f, import.meta.url), { method: 'HEAD', cache: 'no-store' });
+                if (!r.ok) throw new Error(String(r.status));
+                return r.headers.get('etag') || r.headers.get('last-modified') || '';
+            }));
+            return hs.join('|');
+        } catch { return null; }   // sin conexión: se vuelve a intentar en la próxima revisión
+    },
+    async revisar() {
+        if (this.nueva) return this.intentar();
+        if (Date.now() - this.ultima < 20000) return;
+        this.ultima = Date.now();
+        const h = await this.leer(); if (!h) return;
+        if (!this.huella) { this.huella = h; return; }
+        if (h !== this.huella) { this.nueva = true; this.intentar(); }
+    },
+    ocupado() {
+        const a = document.activeElement;
+        return !!S.sincronizando || (!!S.ruta && !ANALISIS.has(S.ruta)) || !!document.querySelector('.modal-bg')
+            || (!!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio|button)$/.test(a.type || ''));
+    },
+    intentar() {
+        if (!this.nueva || this.cuenta || Date.now() < this.pospuesta) return;
+        if (document.hidden && !this.ocupado()) { location.reload(); return; }   // nadie la está viendo: se recarga de una vez
+        this.aviso();
+    },
+    aviso() {
+        let el = document.getElementById('avisoVersion');
+        if (!el) { el = document.createElement('div'); el.id = 'avisoVersion'; el.className = 'aviso-version'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+        const espera = this.ocupado(); let n = 10;
+        const pintar = () => { el.innerHTML = `<i class="fas fa-rotate"></i><span><b>Hay una versión nueva de Métricas.</b> ${espera ? 'Se actualizará cuando termines lo que estás haciendo.' : `Se actualiza en ${n} s.`}</span>
+            <button class="btn sm primary" data-a="ya">Actualizar ahora</button><button class="btn sm ghost" data-a="luego">Más tarde</button>`; };
+        pintar();
+        el.onclick = (e) => {
+            const a = e.target.closest('[data-a]')?.dataset.a;
+            if (a === 'ya') location.reload();
+            if (a === 'luego') { this.pospuesta = Date.now() + 30 * 60000; clearInterval(this.cuenta); this.cuenta = null; el.remove(); }
+        };
+        if (espera) return;
+        this.cuenta = setInterval(() => {
+            if (this.ocupado()) { clearInterval(this.cuenta); this.cuenta = null; this.aviso(); return; }   // empezó algo: espera
+            if (--n <= 0) { clearInterval(this.cuenta); location.reload(); } else pintar();
+        }, 1000);
+    }
+};
+Version.revisar();
+setInterval(() => { if (Version.nueva) Version.intentar(); else if (Date.now() - Version.ultima > 180000) Version.revisar(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Version.revisar(); else Version.intentar(); });
+window.addEventListener('focus', () => Version.revisar());
+
+/** Escucha la sincronización y las metas: si cambian, se redibuja la página con lo nuevo. */
+let dejarDeEscuchar = null;
+function escucharCambios() {
+    dejarDeEscuchar?.();
+    let vistoGeneral = null;   // la primera lectura es la que ya se cargó al entrar
+    const redibujar = (msg) => {
+        if (!S.user || !ANALISIS.has(S.ruta)) return;   // en Administración se ve al volver a un módulo de análisis
+        if (Version.ocupado()) { setTimeout(() => redibujar(msg), 5000); return; }
+        irA(S.ruta); toast(msg, 'info', 6000);
+    };
+    const subs = [
+        onSnapshot(doc(db, 'config', 'manifest'), (sn) => {
+            if (!sn.exists() || sn.metadata.hasPendingWrites) return;
+            const m = sn.data();
+            // Durante una sincronización el manifiesto cambia varias veces; se toma cuando queda el registro final
+            if (!m.ultimo?.fecha || m.ultimo.fecha === S.manifest?.ultimo?.fecha) return;
+            S.manifest = m;
+            const u = Datos.ultimaFecha();
+            redibujar(`Llegaron datos nuevos${u ? ` (hasta el ${fFecha(u)})` : ''}: la página se actualizó.`);
+        }, () => {}),
+        onSnapshot(doc(db, 'config', 'general'), (sn) => {
+            if (!sn.exists() || sn.metadata.hasPendingWrites) return;
+            const j = JSON.stringify(sn.data()), primera = vistoGeneral === null;
+            if (j === vistoGeneral) return;
+            vistoGeneral = j; if (primera) return;
+            S.config = sn.data();
+            redibujar('Se actualizaron las metas o la configuración: la página se actualizó.');
+        }, () => {})
+    ];
+    dejarDeEscuchar = () => { subs.forEach(u => u()); dejarDeEscuchar = null; };
+}
+
+// ---------------------------------------------------------------------
 // Arranque
 // ---------------------------------------------------------------------
 if (!CONFIGURADO) pantallaSinConfig();
 else onAuthStateChanged(auth, (user) => {
     if (creandoAdmin) return;
     // Sin sesión: se borra la copia local de los datos (por si el equipo es compartido)
-    if (!user) { S.user = null; S.perfil = null; limpiarCache().catch(() => {}); pantallaLogin(); return; }
+    if (!user) { dejarDeEscuchar?.(); S.user = null; S.perfil = null; limpiarCache().catch(() => {}); pantallaLogin(); return; }
     cargarSesion(user);
 });

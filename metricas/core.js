@@ -773,10 +773,16 @@ if (window.Chart) {
                 const tam = (n <= 10 ? 14 : n <= 20 ? 13 : 12) * escalaTexto;
                 ctx.font = `700 ${tam + 1}px "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif`;
                 ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineJoin = 'round';
+                let finAnterior = { x: -Infinity, y: 0 };   // líneas: si el número choca con el anterior de la misma línea, no se pone (queda en el recuadro al pasar el cursor)
                 m.data.forEach((el, j) => {
                     const v = ds.data[j];
                     if (v === null || v === undefined || isNaN(v) || (tipo === 'bar' && v === 0)) return;
                     const txt = fmt(v); let x = el.x, y = el.y;
+                    if (tipo === 'line' && !horiz) {
+                        const tw = ctx.measureText(txt).width;
+                        if (x - tw / 2 < finAnterior.x + 3 && Math.abs(y - finAnterior.y) < tam + 6) return;
+                        finAnterior = { x: x + tw / 2, y };
+                    }
                     if (apilado) {
                         // Barras apiladas: el número va dentro de su segmento, solo si cabe
                         const largo = horiz ? Math.abs(el.x - el.base) : Math.abs(el.base - el.y), grueso = horiz ? el.height : el.width;
@@ -786,12 +792,28 @@ if (window.Chart) {
                         ctx.fillStyle = claro(Array.isArray(ds.backgroundColor) ? ds.backgroundColor[j] : ds.backgroundColor) ? '#18243a' : '#fff';
                         ctx.fillText(txt, horiz ? (el.x + el.base) / 2 : x, horiz ? y : (el.y + el.base) / 2); return;
                     }
+                    if (tipo === 'bar' && ds.etiquetaBase && !horiz) {
+                        // Número dentro de la barra, junto a la base: no choca con las etiquetas de las líneas de arriba
+                        if (el.width && ctx.measureText(txt).width > el.width + 8) return;
+                        const alto = Math.abs(el.base - el.y);
+                        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+                        ctx.fillStyle = ds.colorEtiqueta || '#33415a';
+                        const yy = alto >= tam + 10 ? el.base - 5 : el.y - 4;
+                        ctx.strokeText(txt, x, yy); ctx.fillText(txt, x, yy); return;
+                    }
                     if (tipo === 'bar') {
                         if (horiz) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; x += 4; }
                         else { if (el.width && ctx.measureText(txt).width > el.width + 8) return; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 4; }
                     } else if (abajo) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; y += 6; }
                     else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
                     ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';
+                    if (ds.fondoEtiqueta) {
+                        // Recuadro blanco detrás del número: las líneas de meta no lo tapan
+                        const tw = ctx.measureText(txt).width, alto = tam + 4, y0 = ctx.textBaseline === 'top' ? y - 2 : y - alto + 1;
+                        const c = ctx.fillStyle; ctx.fillStyle = 'rgba(255,255,255,.92)';
+                        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - tw / 2 - 4, y0, tw + 8, alto + 1, 4) : ctx.rect(x - tw / 2 - 4, y0, tw + 8, alto + 1); ctx.fill();
+                        ctx.fillStyle = c; ctx.fillText(txt, x, y); return;
+                    }
                     ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
                 });
                 ctx.restore();
