@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta, escalaTexto
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -223,7 +223,7 @@ export async function llamadas(el, ctx) {
         </div>
         ${card('Nivel de servicio', `% de atención, servicio y abandono por ${ctx.gran === 'dia' ? 'día' : ctx.gran}; las cantidades están en «Detalle por periodo»`, canvas('gTend', 'lg'))}
         <div class="grid c2">
-            ${card('Perfil por hora', `Llamadas promedio por día en cada hora y su nivel de servicio${ver15 && hay20 ? ' a 15 y 20 s' : ver15 ? ' a 15 s' : hay20 ? ' a 20 s' : ''}`, canvas('gHora') + falta20)}
+            ${card('Perfil por hora', `Barras: llamadas promedio por día en cada hora. Línea: nivel de servicio${ver15 && hay20 ? ' a 15 y 20 s' : ver15 ? ' a 15 s' : hay20 ? ' a 20 s' : ''} (no se marca en horas con muy pocas llamadas)`, canvas('gHora', 'lg') + falta20)}
             ${card('Servicio por día de la semana y hora', `% de servicio${hmBotones ? '' : ver15 ? ' a 15 s' : hay20 ? ' a 20 s' : ' a 15 s'}; al pasar el cursor, llamadas promedio`, '<div id="hm" style="overflow:auto"></div>' + falta20,
                 hmBotones ? '<div class="seg" id="hmNS"><button class="on" data-v="15">15 s</button><button data-v="20">20 s</button></div>' : '')}
         </div>
@@ -237,16 +237,32 @@ export async function llamadas(el, ctx) {
     const horas = [...new Set(rows.map(r => r.hora))].sort((a, b) => a - b);
     const mh = new Map([...agrupar(rows, r => r.hora)].map(([h, v]) => [h, Agg.colas(v)]));
     const mh20 = new Map([...agrupar(rh20, r => r.hora)].map(([h, v]) => [h, Agg.h20(v)]));
+    // Las horas de las orillas casi sin llamadas (antes de abrir y después de cerrar) no se dibujan,
+    // y en horas con muy pocas llamadas el % no dice nada (1 de 2 es 50 %): esas muestran solo la barra
+    const pico = Math.max(...horas.map(h => mh.get(h).tot), 1);
+    const hG = [...horas];
+    while (hG.length > 1 && mh.get(hG[0]).tot < pico * .02) hG.shift();
+    while (hG.length > 1 && mh.get(hG[hG.length - 1]).tot < pico * .02) hG.pop();
+    const conPct = (h, v) => mh.get(h).tot < Math.max(5, pico * .05) ? null : v;
+    const linea = (label, color, data, extra = {}) => ({ type: 'line', label, data, borderColor: color, backgroundColor: color, yAxisID: 'y2', tension: .35, spanGaps: true,
+        borderWidth: 3, pointRadius: 4.5, pointHoverRadius: 6, pointBackgroundColor: '#fff', pointBorderColor: color, pointBorderWidth: 2.5, order: 1, fondoEtiqueta: !(ver15 && hay20), ...extra });
     grafica(document.getElementById('gHora'), {
         type: 'bar',
-        data: { labels: horas.map(h => `${h}:00`), datasets: [
-            { label: 'Llamadas por día', data: horas.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(37,99,235,.75)', order: 2 },
-            ...(ver15 ? [{ type: 'line', label: '% Servicio (15 s)', data: horas.map(h => mh.get(h).servicio), borderColor: COLOR.verde, backgroundColor: COLOR.verde, yAxisID: 'y2', tension: .3, order: 1 }] : []),
-            ...(hay20 ? [{ type: 'line', label: '% Servicio (20 s)', data: horas.map(h => mh20.get(h)?.servicio20 ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [4, 3], yAxisID: 'y2', tension: .3, order: 1 }] : []),
-            ...metasServicio(horas.length, ar, 'y2')
+        data: { labels: hG.map(h => `${h}:00`), datasets: [
+            { label: 'Llamadas por día', data: hG.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(43,89,195,.2)', hoverBackgroundColor: 'rgba(43,89,195,.32)',
+                borderColor: 'rgba(43,89,195,.55)', borderWidth: { top: 2, left: 0, right: 0, bottom: 0 }, borderRadius: 4, order: 2, etiquetaBase: true, colorEtiqueta: '#22407e',
+                fmtEtiqueta: v => Math.round(v).toLocaleString('es-GT') },
+            ...(ver15 ? [linea('% Servicio (15 s)', COLOR.verde, hG.map(h => conPct(h, mh.get(h).servicio)))] : []),
+            ...(hay20 ? [linea('% Servicio (20 s)', ver15 ? COLOR.morado : COLOR.teal, hG.map(h => conPct(h, mh20.get(h)?.servicio20 ?? null)))] : []),
+            ...metasServicio(hG.length, ar, 'y2').map(d => ver15 && hay20 && /20 s/.test(d.label) && !/15/.test(d.label) ? { ...d, borderColor: 'rgba(110,75,189,.8)' } : d)
         ] },
-        options: { interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true }, y2: { position: 'right', ...ejePct(), grid: { drawOnChartArea: false } } },
-            plugins: { tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label}: ${fPct(c.parsed.y)}` : `${c.dataset.label}: ${fDec(c.parsed.y, 1)}` } } } }
+        options: { interaction: { mode: 'index', intersect: false }, layout: { padding: { top: 30 * escalaTexto } },
+            scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: false, callback(v, i) { return this.chart.width < 520 ? String(hG[i]) : `${hG[i]}:00`; } } }, y: { beginAtZero: true, grace: '8%', title: { display: true, text: 'Llamadas por día', font: { size: 12, weight: '600' } } },
+                y2: { position: 'right', ...ejePct(), grid: { drawOnChartArea: false }, title: { display: true, text: '% de servicio', font: { size: 12, weight: '600' } } } },
+            plugins: { legend: { position: 'bottom' },
+                tooltip: { callbacks: { title: it => `${hG[it[0].dataIndex]}:00 a ${hG[it[0].dataIndex]}:59`,
+                    label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label}: ${fPct(c.parsed.y)}` : `${c.dataset.label}: ${fDec(c.parsed.y, 1)}`,
+                    footer: it => { const h = hG[it[0].dataIndex]; return conPct(h, 1) === null ? 'Muy pocas llamadas para medir el servicio' : ''; } } } } }
     });
     // Mapa de calor día × hora
     const hmap = agrupar(rows, r => `${diaSemana(r.fecha)}|${r.hora}`), hmap20 = agrupar(rh20, r => `${diaSemana(r.fecha)}|${r.hora}`);

@@ -385,14 +385,14 @@ export async function fuentes(el) {
     const ui = (t, pct) => { prog.style.display = ''; st.textContent = t; bar.style.width = pct + '%'; };
     let ocupado = false;
     const correr = async (lote, completa = false) => {
-        if (ocupado) return; ocupado = true;
+        if (ocupado) return; ocupado = true; S.sincronizando = true;
         el.querySelectorAll('button, input').forEach(b => b.disabled = true);
         try {
             const faltan = F.FUENTES.filter(f => !lote.archivos[f.id]).map(f => f.nombre);
             const r = await sincronizarTodo(lote.archivos, ui, lote.handles || {}, { completa });
             toast(`Listo${r.desde ? ` (lo nuevo, desde el ${fFecha(r.desde)})` : ' (todo el año)'}: ${r.bases} bases en ${r.seg} s · ${r.escritas} partes actualizadas.${faltan.length ? ` No venían: ${faltan.join(', ')}.` : ''}`, faltan.length ? 'warn' : 'ok', 9000);
-        } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
-        ocupado = false; fuentes(el);
+        } catch (e) { console.error(e); ui('Error: ' + (e.message || e), 0); toast('No se pudo sincronizar: ' + (e.message || e), 'error', 10000); ocupado = false; S.sincronizando = false; el.querySelectorAll('button, input').forEach(b => b.disabled = false); return; }
+        ocupado = false; S.sincronizando = false; fuentes(el);
     };
     const bc = $('#fCarpeta', el);
     if (bc) bc.onclick = async () => {
