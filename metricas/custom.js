@@ -57,7 +57,8 @@ const FUENTES = [
     { id: 'llam', lbl: 'Llamadas por agente (entrantes, ringing, salientes, recontactos)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno') || puede('productividad') || puede('llamAgente') || puede('recontactos'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['at', 'Atendidas', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['pTip', '% Tipificadas', fPct], ['recl', 'Reclamos', fInt], ['pRecl', '% Reclamos', fPct],
         ['perd', 'Ringing (sonó sin contestar)', fInt], ['pRing', '% Ringing', fPct], ['durProm', 'Duración promedio', fMS],
-        ['salC', 'Salientes conectadas', fInt], ['salNC', 'Salientes no conectadas', fInt], ['pCont', '% Contactabilidad saliente', fPct], ['durSProm', 'Duración saliente', fMS]] },
+        ['salC', 'Salientes conectadas', fInt], ['salNC', 'Salientes no conectadas', fInt], ['pCont', '% Contactabilidad saliente', fPct], ['durSProm', 'Duración saliente', fMS],
+        ['salDC', 'Salientes conectadas campaña Distelsa', fInt], ['salRC', 'Salientes conectadas campaña RRSS', fInt], ['pContR', '% Contactabilidad RRSS', fPct]] },
     { id: 'tipa', lbl: 'Motivos por cola', ds: 'tipa', agg: Agg.tipa, req: () => (puede('tipif') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area', 'categoria', 'motivo'], medidas: [
         ['n', 'Llamadas', fInt], ['recl', 'Reclamos', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['nota', 'Nota Sento', fNota]] },
     { id: 'adh', lbl: 'Adherencia al horario', ds: 'adh', agg: rows => Agg.adh(rows, meta('tolerancia') ?? 5), req: () => puede('adherencia') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [

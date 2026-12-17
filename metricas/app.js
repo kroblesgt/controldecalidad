@@ -273,7 +273,7 @@ const AYUDA = {
     desempeno: { para: 'Juntar en un solo cuadro todos los indicadores de cada asesor y ver quién cumple sus metas.',
         mide: ['Llamadas por hora, TMO y % ocio', 'Nota de calidad, NPS y FRC', 'FRC real, % de llamadas tipificadas y puntualidad', 'Cumplimiento: indicadores en meta ÷ indicadores evaluados; ficha individual con fortalezas y oportunidades'] },
     llamadasAgente: { para: 'Ver todas las llamadas de cada asesor según la base «Llamadas por agente»: las que atendió, las que le sonaron y no contestó, y las que marcó.',
-        mide: ['Entrantes atendidas y ringing (le sonó y no contestó) con su %', 'Salientes conectadas y no conectadas, y % de contactabilidad', 'Llamadas a extensiones o números cortos y dialing', 'Duración promedio entrante y saliente; elige las columnas de la tabla'] },
+        mide: ['Entrantes atendidas y ringing (le sonó y no contestó) con su %', 'Salientes conectadas y no conectadas, y % de contactabilidad', 'Salientes por campaña: Distelsa y RRSS (redes sociales)', 'Llamadas a extensiones o números cortos y dialing', 'Duración promedio entrante y saliente; elige las columnas de la tabla'] },
     tipificaciones: { para: 'Entender por qué llaman los clientes y qué tan bien tipifican los asesores.',
         mide: ['Motivos más frecuentes por cola', 'Reclamos y su tendencia', '% de llamadas tipificadas por el asesor (sin cierres automáticos del sistema)', 'Para cada motivo: recontactos, NPS, FRC y nota de Sento de esas llamadas'] },
     recontactos: { para: 'Medir si de verdad se resuelve en el primer contacto, con lo que hace el cliente y no solo con lo que responde en la encuesta.',
@@ -283,7 +283,7 @@ const AYUDA = {
     custom: { para: 'Armar tus propias tablas y gráficas con cualquier base, como una tabla dinámica de Excel, y guardarlas como vistas.',
         mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Porcentajes: participación de cada fila sobre el total, o de cada columna dentro de la fila', 'Comparativo contra el periodo anterior: valor anterior y variación (en puntos para porcentajes, notas y NPS)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
     detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
-        mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos'],
+        mide: ['Buscar por teléfono, ID de llamada o asesor', 'Motivo, reclamo, NPS, respuesta de resolución y nota de Sento de cada llamada', 'Si el cliente volvió a llamar y su historial en el periodo', 'Filtros rápidos: detractores, no resueltos, nota baja, recontactos', 'Campaña de cada llamada (Distelsa o RRSS) y grupo de Neotel cuando no pasa por una cola'],
         nota: 'Las entrantes y atendidas se cuentan igual que en el Resumen (reporte de colas de Neotel): una llamada transferida cuenta por cada asesor que la atendió y no se incluyen las que no pasan por una cola. «Llamadas distintas» cuenta cada llamada una sola vez.' }
 };
 function pintarAyuda(mod) {
