@@ -13,6 +13,8 @@ import { norm, POR_ASESOR } from './fuentes.js';
 // Catálogo: fuentes, dimensiones y medidas
 // ---------------------------------------------------------------------
 const hDet = (r) => Math.floor(r.t / 3600);
+// Nombre de cada asesor por código (se llena al leer los datos): las filas se agrupan por código para que el cruce entre bases haga match
+const NOMBRES = new Map();
 const DIM = {
     fecha: { lbl: 'Fecha', fn: r => r.fecha, txt: k => fFecha(k), tiempo: true },
     semana: { lbl: 'Semana', fn: r => clavePeriodo(r.fecha, 'semana'), txt: k => etiquetaPeriodo(k, 'semana'), tiempo: true },
@@ -21,7 +23,7 @@ const DIM = {
     hora: { lbl: 'Hora', fn: r => r.t !== undefined ? hDet(r) : r.hora, txt: k => `${String(k).padStart(2, '0')}:00`, tiempo: true },
     area: { lbl: 'Área', fn: r => r.area, txt: k => nombreArea(k) },
     empresa: { lbl: 'Empresa', fn: r => r.emp || 'na', txt: k => nombreEmpresa(k) },
-    asesor: { lbl: 'Asesor', fn: r => r.nombre || '(sin asesor)', txt: k => k },
+    asesor: { lbl: 'Asesor', fn: r => r.a || r.nombre || '(sin asesor)', txt: k => NOMBRES.get(k) || k },
     categoria: { lbl: 'Categoría', fn: r => r.mot >= 0 ? motivoDe(r.mot).split(' › ')[0] : 'Sin tipificar', txt: k => k },
     motivo: { lbl: 'Motivo', fn: r => motivoDe(r.mot), txt: k => k },
     cola: { lbl: 'Cola', fn: r => r.cola, txt: k => COLA_TXT[k] || `Cola ${k}` },
@@ -42,33 +44,33 @@ const aggDet = (rows) => {
 };
 const T = ['fecha', 'semana', 'mes', 'diaSem'];
 const FUENTES = [
-    { id: 'colas', lbl: 'Llamadas por cola y hora', ds: 'colas', agg: Agg.colas, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'hora', 'area'], medidas: [
+    { id: 'colas', corto: 'Colas', lbl: 'Llamadas por cola y hora', ds: 'colas', agg: Agg.colas, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'hora', 'area'], medidas: [
         ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['aband', 'Abandonadas', fInt], ['atencion', '% Atención', fPct], ['servicio', '% Servicio 15 s', fPct],
         ['abandono', '% Abandono', fPct], ['asa', 'Espera promedio', fMS], ['convProm', 'Conversación promedio', fMS]] },
-    { id: 'c20', lbl: 'Servicio a 20 s por cola', ds: 'c20', agg: Agg.c20, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'area'], medidas: [
+    { id: 'c20', corto: 'Servicio 20 s', lbl: 'Servicio a 20 s por cola', ds: 'c20', agg: Agg.c20, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'area'], medidas: [
         ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['servicio20', '% Servicio 20 s', fPct]] },
-    { id: 'prod', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'prod', corto: 'Productividad', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['llam', 'Llamadas entrantes', fInt], ['llamS', 'Llamadas salientes', fInt], ['lph', 'Llamadas por hora', v => fDec(v, 2)], ['tmo', 'TMO', fMS], ['login', 'Horas de login', fHM],
         ['loginDia', 'Login por día', fHM], ['pOcio', '% Ocio', fPct], ['pAdmin', '% Administrativo', fPct], ['pBano', '% Baño', fPct], ['pCoach', '% Coaching', fPct],
         ['convProm', 'Conversación promedio', fMS], ['holdProm', 'Hold promedio', fMS], ['acwProm', 'Postview promedio', fMS], ['perdE', 'Sonaron sin contestar', fInt], ['dias', 'Días con login', fInt],
         ['noConS', 'Salientes no conectadas', fInt], ['pConv', '% Conversación', fPct], ['pAlm', '% Almuerzo', fPct], ['pDesc', '% Descanso', fPct], ['pRrss', '% Redes sociales', fPct], ['pCrm', '% CRM y marcado', fPct], ['ocio', 'Horas de ocio', fHM], ['admin', 'Horas administrativo', fHM]] },
-    { id: 'notas', lbl: 'Notas de calidad (Sento)', ds: 'notas', agg: Agg.notas, req: () => puede('notas') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'notas', corto: 'Calidad', lbl: 'Notas de calidad (Sento)', ds: 'notas', agg: Agg.notas, req: () => puede('notas') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['nota', 'Nota promedio', fNota], ['n', 'Llamadas evaluadas', fInt]] },
-    { id: 'nps', lbl: 'NPS y FRC por asesor', ds: 'nps', agg: Agg.nps, req: () => puede('nps') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'nps', corto: 'NPS', lbl: 'NPS y FRC por asesor', ds: 'nps', agg: Agg.nps, req: () => puede('nps') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['resp', 'Respuestas PRE1', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt], ['tasa', '% Respuesta', fPct]] },
-    { id: 'npsa', lbl: 'NPS y FRC por cola', ds: 'npsa', agg: Agg.nps, req: () => (puede('nps') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area'], medidas: [
+    { id: 'npsa', corto: 'NPS por cola', lbl: 'NPS y FRC por cola', ds: 'npsa', agg: Agg.nps, req: () => (puede('nps') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area'], medidas: [
         ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['encuestas', 'Encuestas', fInt], ['p', 'Promotores', fInt], ['de', 'Detractores', fInt]] },
-    { id: 'llam', lbl: 'Llamadas por agente (entrantes, ringing, salientes, recontactos)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno') || puede('productividad') || puede('llamAgente') || puede('recontactos'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'llam', corto: 'Llamadas por agente', lbl: 'Llamadas por agente (entrantes, ringing, salientes, recontactos)', ds: 'llam', agg: Agg.llam, req: () => puede('tipif') || puede('desempeno') || puede('productividad') || puede('llamAgente') || puede('recontactos'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['at', 'Atendidas', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['pTip', '% Tipificadas', fPct], ['recl', 'Reclamos', fInt], ['pRecl', '% Reclamos', fPct],
         ['perd', 'Ringing (sonó sin contestar)', fInt], ['pRing', '% Ringing', fPct], ['durProm', 'Duración promedio', fMS],
         ['salC', 'Salientes conectadas', fInt], ['salNC', 'Salientes no conectadas', fInt], ['pCont', '% Contactabilidad saliente', fPct], ['durSProm', 'Duración saliente', fMS],
         ['salDC', 'Salientes conectadas campaña Distelsa', fInt], ['salRC', 'Salientes conectadas campaña RRSS', fInt], ['pContR', '% Contactabilidad RRSS', fPct]] },
-    { id: 'tipa', lbl: 'Motivos por cola', ds: 'tipa', agg: Agg.tipa, req: () => (puede('tipif') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area', 'categoria', 'motivo'], medidas: [
+    { id: 'tipa', corto: 'Motivos', lbl: 'Motivos por cola', ds: 'tipa', agg: Agg.tipa, req: () => (puede('tipif') || puede('desempeno')) && todasEmpresas(), dims: [...T, 'area', 'categoria', 'motivo'], medidas: [
         ['n', 'Llamadas', fInt], ['recl', 'Reclamos', fInt], ['frcReal', 'FRC real', fPct], ['rec', 'Recontactos', fInt], ['nps', 'NPS', fNps], ['frc', 'FRC encuesta', fPct], ['nota', 'Nota Sento', fNota]] },
-    { id: 'adh', lbl: 'Adherencia al horario', ds: 'adh', agg: rows => Agg.adh(rows, meta('tolerancia') ?? 5), req: () => puede('adherencia') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'adh', corto: 'Adherencia', lbl: 'Adherencia al horario', ds: 'adh', agg: rows => Agg.adh(rows, meta('tolerancia') ?? 5), req: () => puede('adherencia') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['puntualidad', '% Días puntuales', fPct], ['tardes', 'Entradas tarde', fInt], ['minTarde', 'Minutos tarde', fInt], ['antes', 'Salidas antes', fInt], ['minAntes', 'Minutos antes', fInt],
         ['aus', 'Programado sin conexión', fInt], ['dias', 'Días programados', fInt], ['pConect', '% Conectado vs programado', fPct]] },
-    { id: 'det', lbl: 'Detalle por llamada (máx. 31 días)', ds: 'det', agg: aggDet, req: () => puede('detalle') && todasEmpresas(), dims: [...T, 'hora', 'area', 'cola', 'grupo', 'campana', 'tipo', 'asesor', 'estado', 'categoria', 'motivo'], medidas: [
+    { id: 'det', corto: 'Detalle', lbl: 'Detalle por llamada (máx. 31 días)', ds: 'det', agg: aggDet, req: () => puede('detalle') && todasEmpresas(), dims: [...T, 'hora', 'area', 'cola', 'grupo', 'campana', 'tipo', 'asesor', 'estado', 'categoria', 'motivo'], medidas: [
         ['llamadas', 'Llamadas', fInt], ['atendidas', 'Atendidas', fInt], ['noAt', 'No atendidas', fInt], ['recl', 'Reclamos', fInt], ['rec', 'Recontactos', fInt], ['frcReal', 'FRC real', fPct],
         ['encuestas', 'Encuestas', fInt], ['nps', 'NPS', fNps], ['detr', 'Detractores', fInt], ['nota', 'Nota Sento', fNota], ['durProm', 'Duración promedio', fMS]] }
 ];
@@ -76,6 +78,7 @@ const GRAFICAS = [['bar', 'Barras'], ['barh', 'Barras horizontales'], ['line', '
 const LIMITES = [[0, 'Todos'], [10, 'Primeros 10'], [20, 'Primeros 20'], [50, 'Primeros 50']];
 // Filtros propios del reporte (vacío = todos): áreas, empresas, asesores y, en el detalle por llamada, tipo, campañas y grupos
 const FILTROS0 = () => ({ areas: [], emps: [], asesores: [], tipo: '', campanas: [], grupos: [], ocultos: false });
+const menorMejor = (k) => MENOR_MEJOR.has(String(k).split('.').pop());
 const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true, comparar: true, porcentajes: true, ...FILTROS0() });
 
 /**
@@ -129,7 +132,7 @@ const variacion = (k, fmt, v, a) => {
     if (a === 0) return { txt: '—', n: null };
     const r = d / Math.abs(a) * 100; return { n: r, txt: `${r > 0 ? '+' : ''}${r.toLocaleString('es-GT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%` };
 };
-const varHtml = (k, x) => { if (x.n === null) return '<span class="muted">—</span>'; if (Math.abs(x.n) < 0.05) return `<span class="muted">${x.txt}</span>`; const bueno = (x.n > 0) !== MENOR_MEJOR.has(k); return `<span class="delta ${bueno ? 'up' : 'down'}" style="display:inline-flex"><i class="fas ${x.n > 0 ? 'fa-arrow-up' : 'fa-arrow-down'}"></i>${x.txt}</span>`; };
+const varHtml = (k, x) => { if (x.n === null) return '<span class="muted">—</span>'; if (Math.abs(x.n) < 0.05) return `<span class="muted">${x.txt}</span>`; const bueno = (x.n > 0) !== menorMejor(k); return `<span class="delta ${bueno ? 'up' : 'down'}" style="display:inline-flex"><i class="fas ${x.n > 0 ? 'fa-arrow-up' : 'fa-arrow-down'}"></i>${x.txt}</span>`; };
 const esConteo = (fmt) => fmt === fInt;
 
 // ---------------------------------------------------------------------
@@ -150,16 +153,37 @@ export async function custom(el, ctx) {
     const fuentes = FUENTES.filter(f => f.req());
     if (!fuentes.length) { el.innerHTML = vacio('Sin datos disponibles', 'Tu rol no tiene módulos con datos para analizar.', 'fa-lock'); return; }
     CFG = { ...FILTROS0(), ...(CFG || lsGet(`metricas.custom.${S.user.uid}`, null) || nueva()) };
-    if (!fuentes.some(f => f.id === CFG.fuente)) CFG = { ...nueva(), fuente: fuentes[0].id, filas: fuentes[0].dims.includes('asesor') ? 'asesor' : 'fecha', medidas: [fuentes[0].medidas[0][0]] };
+    if (!(CFG.fuente === 'cruce' && fuentes.length > 1) && !fuentes.some(f => f.id === CFG.fuente)) CFG = { ...nueva(), fuente: fuentes[0].id, filas: fuentes[0].dims.includes('asesor') ? 'asesor' : 'fecha', medidas: [fuentes[0].medidas[0][0]] };
     let vistas = [];
     try { [vistas] = await Promise.all([listarVistas(), cargarMotivos()]); } catch (e) { console.warn('Vistas', e); }
     if (!ctx.vigente()) return;
-    const F = () => FUENTES.find(f => f.id === CFG.fuente);
-    const usaAse = () => F().dims.includes('asesor'), usaEmp = () => F().dims.includes('empresa');
+    // Cruce: varias bases juntas, emparejadas por lo que va en filas (y columnas): el mismo asesor (por código), la misma fecha, semana, mes o área
+    const basesCruce = () => fuentes.filter(x => (CFG.bases || []).includes(x.id));
+    const fuenteCruce = () => {
+        const bs = basesCruce();
+        return { id: 'cruce', lbl: 'Cruce de bases', bases: bs, dims: bs.length ? bs[0].dims.filter(d => bs.every(b => b.dims.includes(d))) : ['fecha'],
+            medidas: bs.flatMap(b => b.medidas.map(([k, t, fmt]) => [`${b.id}.${k}`, `${t} (${b.corto})`, fmt, b.id, t])),
+            // Cada base se calcula con sus propias filas; si una base no tiene datos en ese grupo, sus valores quedan vacíos (—)
+            agg: (rows) => { const o = {}; for (const b of bs) { const sub = rows.filter(r => r._b === b.id); if (!sub.length) continue; const a = b.agg(sub); for (const [k] of b.medidas) o[`${b.id}.${k}`] = a[k]; } return o; } };
+    };
+    const F = () => CFG.fuente === 'cruce' ? fuenteCruce() : FUENTES.find(f => f.id === CFG.fuente);
+    const basesDe = (f) => f.bases || [f];
+    const usaAse = () => basesDe(F()).some(b => b.dims.includes('asesor')), usaEmp = () => basesDe(F()).some(b => b.dims.includes('empresa'));
+    const conDet = () => basesDe(F()).some(b => b.id === 'det'), conOcultos = () => verTodo() && basesDe(F()).some(b => POR_ASESOR.has(b.ds));
+    /** Al pasar al cruce (o cambiar sus bases): filas comunes y al menos un valor de cada base */
+    const ajustarCruce = () => {
+        if (!CFG.bases?.length) CFG.bases = ['prod', 'notas', 'nps', 'llam'].filter(id => fuentes.some(x => x.id === id));
+        const f = fuenteCruce();
+        if (!f.dims.includes(CFG.filas)) CFG.filas = f.dims.includes('asesor') ? 'asesor' : f.dims[0] || 'fecha';
+        if (CFG.columnas && !f.dims.includes(CFG.columnas)) CFG.columnas = '';
+        CFG.medidas = CFG.medidas.filter(k => f.medidas.some(m => m[0] === k));
+        for (const b of f.bases) if (!CFG.medidas.some(k => k.startsWith(b.id + '.'))) CFG.medidas.push(`${b.id}.${b.medidas[0][0]}`);
+    };
     const hayFiltros = () => CFG.areas.length || CFG.emps.length || CFG.asesores.length || CFG.tipo || CFG.campanas.length || CFG.grupos.length || CFG.ocultos;
     let ASES = new Map();   // asesores del periodo: código → { n: nombre, d: detalle }
     const opt = (lista, sel) => lista.map(([v, t]) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
     const pintarPanel = () => {
+        if (CFG.fuente === 'cruce') ajustarCruce();
         const f = F();
         el.innerHTML = `
         <div class="card"><div class="card-h"><div><h3>${VISTA ? esc(VISTA.nombre) : 'Nueva vista'}</h3><div class="sub">${VISTA ? `${VISTA.uid === S.user.uid ? 'Tuya' : 'Compartida por ' + esc(VISTA.autor || '')}${VISTA.compartida ? ' · visible para todos' : ''}` : 'Arma tu tabla y guárdala como vista para volver a usarla'}</div></div>
@@ -170,7 +194,7 @@ export async function custom(el, ctx) {
                 ${VISTA && (VISTA.uid === S.user.uid || esAdmin()) ? '<button class="btn sm ghost" id="cMas" title="Renombrar, compartir o eliminar"><i class="fas fa-ellipsis"></i></button>' : ''}
             </div></div>
             <div class="card-b"><div class="cgrid">
-                <div class="fgrp"><label>Datos</label><select class="select sm" id="cFuente">${opt(fuentes.map(x => [x.id, x.lbl]), CFG.fuente)}</select></div>
+                <div class="fgrp"><label>Datos</label><select class="select sm" id="cFuente">${opt([...fuentes.map(x => [x.id, x.lbl]), ...(fuentes.length > 1 ? [['cruce', 'Cruzar varias bases (match)']] : [])], CFG.fuente)}</select></div>
                 <div class="fgrp"><label>Filas</label><select class="select sm" id="cFilas">${opt(f.dims.map(d => [d, DIM[d].lbl]), CFG.filas)}</select></div>
                 <div class="fgrp"><label>Columnas (opcional)</label><select class="select sm" id="cCols"><option value="">— Ninguna —</option>${opt(f.dims.filter(d => d !== CFG.filas).map(d => [d, DIM[d].lbl]), CFG.columnas)}</select></div>
                 <div class="fgrp"><label>Gráfica</label><select class="select sm" id="cGraf">${opt(GRAFICAS, CFG.grafica)}</select></div>
@@ -179,19 +203,28 @@ export async function custom(el, ctx) {
                 <div class="fgrp"><label>Comparativo</label><label class="check" style="height:32px"><input type="checkbox" id="cComp" ${CFG.comparar ? 'checked' : ''}> Contra el periodo anterior</label></div>
                 <div class="fgrp"><label>Porcentajes</label><label class="check" style="height:32px"><input type="checkbox" id="cPct" ${CFG.porcentajes ? 'checked' : ''}> ${CFG.columnas ? '% de cada fila' : '% del total'}</label></div>
             </div>
-            <div class="fgrp" style="margin-top:14px"><label>Filtrar el reporte</label>
-                <div class="cfiltros">
+            ${f.bases ? `<div class="fgrp" style="margin-top:14px"><label>Bases a cruzar</label>
+                <div class="checks">${fuentes.map(x => `<label class="check"><input type="checkbox" name="cBase" value="${x.id}" ${CFG.bases.includes(x.id) ? 'checked' : ''}> ${esc(x.corto)}</label>`).join('')}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin-top:8px">
+                    <label class="check"><input type="checkbox" id="cMatch" ${CFG.soloMatch ? 'checked' : ''}> Solo filas que aparecen en todas las bases</label>
+                    <span class="muted" style="font-size:calc(12.5px * var(--tx, 1))">Se emparejan por lo que elijas en «Filas»${CFG.columnas ? ' y «Columnas»' : ''}: ${esc(DIM[CFG.filas].lbl.toLowerCase())}${CFG.filas === 'asesor' ? ' (por código de Neotel)' : ''}. Es como un BUSCARV entre bases.</span>
+                </div></div>` : ''}
+            <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
+                ${f.bases ? f.bases.map(b => `<div class="perm-g">${esc(b.corto)}</div><div class="checks">${b.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${b.id}.${k}" ${CFG.medidas.includes(`${b.id}.${k}`) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>`).join('')
+                    : `<div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>`}</div>
+            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">Usa el periodo de los filtros de arriba; las áreas, empresas y asesores se eligen en «Filtrar el reporte», junto a los resultados. Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
+        </div></div>
+        <div class="card cfil"><div class="card-b">
+            <div class="cfil-h"><i class="fas fa-filter"></i><b>Filtrar el reporte</b><span class="muted">Periodo: del ${esc(fFecha(ctx.desde))} al ${esc(fFecha(ctx.hasta))} (se cambia arriba)</span></div>
+            <div class="cfiltros">
                     <button class="btn sm cf" id="cfAreas"></button>
                     ${usaEmp() && (empresasVisibles().length > 1 || CFG.ocultos) ? '<button class="btn sm cf" id="cfEmps"></button>' : ''}
                     ${usaAse() ? '<button class="btn sm cf" id="cfAses"></button>' : ''}
-                    ${f.id === 'det' ? `<select class="select sm" id="cfTipo">${opt([['', 'Entrantes y salientes'], ['ent', 'Solo entrantes'], ['sal', 'Solo salientes']], CFG.tipo)}</select>
+                    ${conDet() ? `<select class="select sm" id="cfTipo">${opt([['', 'Entrantes y salientes'], ['ent', 'Solo entrantes'], ['sal', 'Solo salientes']], CFG.tipo)}</select>
                         ${listaCampanas().length ? '<button class="btn sm cf" id="cfCamp"></button>' : ''}${listaGrupos().length ? '<button class="btn sm cf" id="cfGrp"></button>' : ''}` : ''}
-                    ${verTodo() && POR_ASESOR.has(f.ds) ? `<label class="check" title="Asesores marcados como ocultos en «Asesores» (team leaders, usuarios de prueba…)"><input type="checkbox" id="cfOcu" ${CFG.ocultos ? 'checked' : ''}> Incluir asesores ocultos</label>` : ''}
+                    ${conOcultos() ? `<label class="check" title="Asesores marcados como ocultos en «Asesores» (team leaders, usuarios de prueba…)"><input type="checkbox" id="cfOcu" ${CFG.ocultos ? 'checked' : ''}> Incluir asesores ocultos</label>` : ''}
                     <button class="btn sm ghost" id="cfQuitar" ${hayFiltros() ? '' : 'hidden'}><i class="fas fa-filter-circle-xmark"></i> Quitar filtros</button>
-                </div></div>
-            <div class="fgrp" style="margin-top:12px"><label>Valores ${CFG.columnas ? '(con columnas se usa el primero)' : ''}</label>
-                <div class="checks">${f.medidas.map(([k, t]) => `<label class="check"><input type="checkbox" name="cMed" value="${k}" ${CFG.medidas.includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
-            <p class="muted" style="font-size:calc(12px * var(--tx, 1));margin:10px 0 0">Usa el periodo de los filtros de arriba; las áreas, empresas y asesores se eligen en «Filtrar el reporte». Los porcentajes y promedios se calculan sobre el total de cada grupo (no se promedian porcentajes).</p>
+                </div>
         </div></div>
         <div id="cRes" class="content-in"></div>`;
         const cambio = () => { lsSet(`metricas.custom.${S.user.uid}`, CFG); pintarPanel(); calcular(); };
@@ -223,7 +256,22 @@ export async function custom(el, ctx) {
         if ($('#cfTipo', el)) $('#cfTipo', el).onchange = (e) => { CFG.tipo = e.target.value; cambioFiltro(true); };
         if ($('#cfOcu', el)) $('#cfOcu', el).onchange = (e) => { CFG.ocultos = e.target.checked; if (!CFG.ocultos) CFG.emps = CFG.emps.filter(x => x !== 'oculto'); cambio(); };
         $('#cfQuitar', el).onclick = () => { Object.assign(CFG, FILTROS0()); cambio(); };
-        $('#cFuente', el).onchange = (e) => { const nf = FUENTES.find(x => x.id === e.target.value); CFG.fuente = nf.id; if (!nf.dims.includes(CFG.filas)) CFG.filas = nf.dims.includes('asesor') ? 'asesor' : 'fecha'; if (!nf.dims.includes(CFG.columnas)) CFG.columnas = ''; CFG.medidas = CFG.medidas.filter(m => nf.medidas.some(x => x[0] === m)); if (!CFG.medidas.length) CFG.medidas = [nf.medidas[0][0]]; cambio(); };
+        $('#cFuente', el).onchange = (e) => {
+            CFG.fuente = e.target.value;
+            if (CFG.fuente === 'cruce') { ajustarCruce(); cambio(); return; }
+            const nf = FUENTES.find(x => x.id === CFG.fuente);
+            if (!nf.dims.includes(CFG.filas)) CFG.filas = nf.dims.includes('asesor') ? 'asesor' : 'fecha';
+            if (!nf.dims.includes(CFG.columnas)) CFG.columnas = '';
+            CFG.medidas = CFG.medidas.map(m => m.includes('.') && m.startsWith(nf.id + '.') ? m.slice(nf.id.length + 1) : m).filter(m => nf.medidas.some(x => x[0] === m));
+            if (!CFG.medidas.length) CFG.medidas = [nf.medidas[0][0]];
+            cambio();
+        };
+        el.querySelectorAll('input[name="cBase"]').forEach(i => i.onchange = () => {
+            const sel = [...el.querySelectorAll('input[name="cBase"]:checked')].map(x => x.value);
+            if (!sel.length) { i.checked = true; return; }
+            CFG.bases = sel; ajustarCruce(); cambio();
+        });
+        if ($('#cMatch', el)) $('#cMatch', el).onchange = (e) => { CFG.soloMatch = e.target.checked; cambio(); };
         $('#cFilas', el).onchange = (e) => { CFG.filas = e.target.value; if (CFG.columnas === CFG.filas) CFG.columnas = ''; cambio(); };
         $('#cCols', el).onchange = (e) => { CFG.columnas = e.target.value; cambio(); };
         $('#cGraf', el).onchange = (e) => { CFG.grafica = e.target.value; cambio(); };
@@ -287,25 +335,44 @@ export async function custom(el, ctx) {
         const res = $('#cRes', el); const f = F();
         res.innerHTML = '<div class="card"><div class="card-b"><div class="skeleton" style="height:260px"></div></div></div>';
         let desde = ctx.desde; const hasta = ctx.hasta;
-        if (f.id === 'det') { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
+        const bases = basesDe(f);
+        // El detalle por llamada es muy grande: con él se miran como máximo 31 días (también en el cruce)
+        if (bases.some(b => b.id === 'det')) { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
         const [a0, a1] = periodoAnterior(desde, hasta);
-        const ocultos = CFG.ocultos && verTodo() && POR_ASESOR.has(f.ds);
-        const op = { area: CFG.areas.length === 1 ? CFG.areas[0] : '*', emp: usaEmp() && CFG.emps.length === 1 && CFG.emps[0] !== 'oculto' ? CFG.emps[0] : '*', ocultos };
-        const [, rows0, prev0] = await Promise.all([cargarMotivos(), Datos.filas(f.ds, desde, hasta, op), CFG.comparar ? Datos.filas(f.ds, a0, a1, op) : []]);
+        const ases = new Set(CFG.asesores.map(x => x.a));
+        // Filtros de cada base (las que no tienen empresa o asesor no se filtran por eso)
+        const filtroDe = (b) => {
+            const emp = b.dims.includes('empresa'), det = b.id === 'det';
+            return (r) => (!CFG.areas.length || CFG.areas.includes(r.area)) && (!emp || !CFG.emps.length || CFG.emps.includes(r.emp || 'na'))
+                && (!det || ((!CFG.tipo || (CFG.tipo === 'sal') === (r.dir === 1)) && (!CFG.campanas.length || CFG.campanas.includes(r.camp)) && (!CFG.grupos.length || CFG.grupos.includes(r.grp))));
+        };
+        const leerBase = async (b, d0, d1) => {
+            const op = { area: CFG.areas.length === 1 ? CFG.areas[0] : '*', emp: b.dims.includes('empresa') && CFG.emps.length === 1 && CFG.emps[0] !== 'oculto' ? CFG.emps[0] : '*',
+                ocultos: CFG.ocultos && verTodo() && POR_ASESOR.has(b.ds) };
+            const rs = await Datos.filas(b.ds, d0, d1, op), fil = filtroDe(b);
+            return rs.filter(r => { r._b = b.id; return fil(r); });
+        };
+        const [, cur, ant] = await Promise.all([cargarMotivos(), Promise.all(bases.map(b => leerBase(b, desde, hasta))), CFG.comparar ? Promise.all(bases.map(b => leerBase(b, a0, a1))) : []]);
         if (!ctx.vigente() || !$('#cRes', el)) return;
-        const ases = new Set(CFG.asesores.map(x => x.a)), det = f.id === 'det';
-        const base = (r) => (!CFG.areas.length || CFG.areas.includes(r.area)) && (!usaEmp() || !CFG.emps.length || CFG.emps.includes(r.emp || 'na'))
-            && (!det || ((!CFG.tipo || (CFG.tipo === 'sal') === (r.dir === 1)) && (!CFG.campanas.length || CFG.campanas.includes(r.camp)) && (!CFG.grupos.length || CFG.grupos.includes(r.grp))));
-        const pasa = (r) => base(r) && (!usaAse() || !ases.size || ases.has(r.a));
+        const rows0 = cur.flat(), prev0 = ant.flat();
         // Asesores que se pueden elegir: los que tienen datos en el periodo con los demás filtros
         ASES = new Map();
-        if (usaAse()) for (const r of rows0) if (r.a && !ASES.has(r.a) && base(r)) ASES.set(r.a, { n: r.nombre || r.a, d: [nombreArea(r.area), r.emp === 'oculto' ? 'oculto' : '', /^\d+$/.test(r.a) ? r.a : ''].filter(Boolean).join(' · ') });
+        for (const r of [...prev0, ...rows0]) if (r.a && r.nombre) NOMBRES.set(r.a, r.nombre);
+        if (usaAse()) for (const r of rows0) if (r.a && !ASES.has(r.a)) ASES.set(r.a, { n: NOMBRES.get(r.a) || r.a, d: [nombreArea(r.area), r.emp === 'oculto' ? 'oculto' : '', /^\d+$/.test(r.a) ? r.a : ''].filter(Boolean).join(' · ') });
+        const pasa = (r) => !ases.size || !r.a || ases.has(r.a) || !basesDe(f).find(b => b.id === r._b)?.dims.includes('asesor');
         const rows = rows0.filter(pasa), prevRows = prev0.filter(pasa);
         if (!rows.length) { res.innerHTML = vacio('No hay datos con esta selección', hayFiltros() ? 'Revisa «Filtrar el reporte» o prueba con otro periodo.' : 'Prueba con otro periodo o fuente de datos.', 'fa-table-cells'); return; }
         const dF = DIM[CFG.filas], dC = CFG.columnas ? DIM[CFG.columnas] : null;
         const meds = f.medidas.filter(m => CFG.medidas.includes(m[0]));
-        const total = f.agg(rows), comp = CFG.comparar && prevRows.length > 0, totalA = comp ? f.agg(prevRows) : {};
+        let total = f.agg(rows); const comp = CFG.comparar && prevRows.length > 0; let totalA = comp ? f.agg(prevRows) : {};
         let grupos = [...agrupar(rows, dF.fn)].map(([k, v]) => ({ k, etiqueta: dF.txt(k), filas: v, ...f.agg(v) }));
+        // Cruce con «Solo filas que aparecen en todas las bases»: como un BUSCARV que descarta lo que no encontró
+        if (f.bases && CFG.soloMatch) {
+            grupos = grupos.filter(g => f.bases.every(b => g.filas.some(r => r._b === b.id)));
+            const claves = new Set(grupos.map(g => g.k));
+            total = f.agg(grupos.flatMap(g => g.filas)); if (comp) totalA = f.agg(prevRows.filter(r => claves.has(dF.fn(r))));
+            if (!grupos.length) { res.innerHTML = vacio('Ninguna fila aparece en todas las bases', 'Quita «Solo filas que aparecen en todas las bases» o cambia las bases a cruzar.', 'fa-code-merge'); return; }
+        }
         const m0 = meds[0][0];
         grupos.sort(dF.tiempo ? (a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) : (a, b) => (b[m0] ?? -Infinity) - (a[m0] ?? -Infinity));
         if (CFG.limite && !dF.tiempo) grupos = grupos.slice(0, CFG.limite);
@@ -324,7 +391,7 @@ export async function custom(el, ctx) {
         // Tarjetas
         let html = '';
         if (comp) html += `<p class="muted" style="font-size:calc(12.5px * var(--tx, 1));margin:0">Comparado con el periodo anterior: del ${esc(fFecha(a0))} al ${esc(fFecha(a1))}.</p>`;
-        if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt, anterior: comp ? totalA[k] : null, mejor: MENOR_MEJOR.has(k) ? -1 : 1,
+        if (CFG.dashboard) html += `<div class="grid k4">${meds.slice(0, 8).map(([k, t, fmt]) => kpi({ lbl: t, valor: total[k], fmt, anterior: comp ? totalA[k] : null, mejor: menorMejor(k) ? -1 : 1,
             nota: comp && ok(totalA[k]) ? `Antes: ${fmt(totalA[k])}` : '' })).join('')}</div>`;
         const titulo = dC ? `${meds[0][1]} por ${dF.lbl.toLowerCase()} y ${dC.lbl.toLowerCase()}` : `${meds.map(m => m[1]).join(', ')} por ${dF.lbl.toLowerCase()}`;
         // Con muchos nombres (asesores, motivos…) las barras van horizontales para que se lean completos
@@ -332,7 +399,7 @@ export async function custom(el, ctx) {
         const nSer = dC ? Math.min(colsVal.length, 9) : Math.max(1, meds.length);
         const alto = horizG ? Math.max(280, Math.min(nG, 50) * (nSer > 1 && !dC ? 22 + 14 * Math.min(nSer, 4) : 34) + 80) : 380;
         if (CFG.grafica !== 'none') html += `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3><div class="sub">Del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}</div></div></div><div class="card-b"><div class="chart-box" style="height:${alto}px"><canvas id="cG"></canvas></div></div></div>`;
-        html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
+        html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.bases ? 'Cruce: ' + f.bases.map(b => b.corto).join(' + ') : f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
         res.innerHTML = html;
         // Gráfica
         let fuera = 0;
@@ -392,7 +459,7 @@ export async function custom(el, ctx) {
             if (comp) { colsT.push({ k: 'a_' + m0, lbl: 'Total anterior', cls: 'r', fmt: f0 }); colsT.push({ k: 'v_' + m0, lbl: 'Variación', cls: 'r', html: g => varHtml(m0, variacion(m0, f0, g[m0], g['a_' + m0])), exp: g => variacion(m0, f0, g[m0], g['a_' + m0]).txt }); }
         } else meds.forEach(([k, t, fmt]) => {
             colsT.push({ k, lbl: t, cls: 'r', fmt });
-            if (conPct && esConteo(fmt)) colsT.push({ k: 'pt_' + k, lbl: `% ${t.toLowerCase()}`, cls: 'r', fmt: fPct, titulo: 'Participación sobre el total' });
+            if (conPct && esConteo(fmt)) colsT.push({ k: 'pt_' + k, lbl: `% ${t.charAt(0).toLowerCase()}${t.slice(1)}`, cls: 'r', fmt: fPct, titulo: 'Participación sobre el total' });
             if (comp) {
                 colsT.push({ k: 'a_' + k, lbl: `${t} anterior`, cls: 'r', fmt });
                 colsT.push({ k: 'v_' + k, lbl: 'Variación', cls: 'r', html: g => varHtml(k, variacion(k, fmt, g[k], g['a_' + k])), exp: g => variacion(k, fmt, g[k], g['a_' + k]).txt });
