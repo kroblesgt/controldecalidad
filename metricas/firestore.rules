@@ -22,9 +22,11 @@ service cloud.firestore {
     function sincroniza() { return activo() && (me().rol == 'admin' || rol().get('sincronizar', false) == true); }
     function misAreas() { return me().get('areas', []).size() > 0 ? me().areas : rol().get('areas', []); }
     function misEmpresas() { return me().get('empresas', []).size() > 0 ? me().empresas : rol().get('empresas', []); }
-    function areaOk(a) { return me().rol == 'admin' || '*' in misAreas() || a in misAreas(); }
-    function empresaOk(e) { return me().rol == 'admin' || '*' in misEmpresas() || e in misEmpresas(); }
-    function todasEmpresas() { return me().rol == 'admin' || '*' in misEmpresas(); }
+    // «Ver todo»: administrador o rol con ese permiso; incluye los asesores ocultos (partes con empresa «oculto»)
+    function verTodo() { return me().rol == 'admin' || rol().get('verTodo', false) == true; }
+    function areaOk(a) { return verTodo() || '*' in misAreas() || a in misAreas(); }
+    function empresaOk(e) { return verTodo() || (e != 'oculto' && ('*' in misEmpresas() || e in misEmpresas())); }
+    function todasEmpresas() { return verTodo() || '*' in misEmpresas(); }
     function bootstrap() { return /databases/$(database)/documents/config/bootstrap; }
 
     // Perfiles: cada quien lee el suyo; el administrador gestiona todos. Un rol con «Usuarios y roles» también,

@@ -702,9 +702,16 @@ export const cargarMotivos = async () => {
     try { const sn = await getDoc(doc(db, 'config', 'dic')), d = sn.exists() ? sn.data() : {}; DIC = d.motivos || []; DIC_LL = { campanas: d.campanas || [], grupos: d.grupos || [] }; } catch { DIC = []; }
     return DIC;
 };
-const campanaDe = (i) => i >= 0 ? (DIC_LL.campanas[i] || '') : '';
+export const campanaDe = (i) => i >= 0 ? (DIC_LL.campanas[i] || '') : '';
+/** Campañas y grupos de Neotel guardados (número → nombre), para los filtros. */
+export const listaCampanas = () => DIC_LL.campanas.map((c, i) => [i, c]);
+export const listaGrupos = () => DIC_LL.grupos.map((g, i) => [i, grupoDe(i)]);
 /** Grupo de Neotel sin el número («28 - LLamadas Salientes» → «Llamadas salientes»). */
-const grupoDe = (i) => { const t = i >= 0 ? String(DIC_LL.grupos[i] || '').replace(/^\d+\s*-\s*/, '') : ''; return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/\bcola\b/g, 'Cola') : ''; };
+export const grupoDe = (i) => {
+    const t = i >= 0 ? String(DIC_LL.grupos[i] || '').replace(/^\d+\s*-\s*/, '').trim() : '';
+    // «28 - LLamadas Salientes» → «Llamadas Salientes»; «5 - COLA SERVICIO TECNICO» → «Cola Servicio Tecnico»
+    return t.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Y|En) /g, (m) => m.toLowerCase());
+};
 export const motivoDe = (i) => i >= 0 ? (DIC?.[i] || `Motivo ${i}`) : 'Sin tipificar';
 const esSistema = (i) => i >= 0 && /^RESOLUCIONES DE SISTEMA/i.test(DIC?.[i] || '');
 const categoriaDe = (i) => i >= 0 ? motivoDe(i).split(' › ')[0] : 'Sin tipificar';
