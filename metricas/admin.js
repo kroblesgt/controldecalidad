@@ -356,7 +356,7 @@ export async function fuentes(el) {
     el.innerHTML = `
         ${fsDir() ? '' : '<div class="alert warn"><i class="fas fa-triangle-exclamation"></i><div>Este navegador no puede dejar la carpeta vinculada. Usa <b>Google Chrome</b> o <b>Microsoft Edge</b>; aquí tendrás que elegir los archivos cada vez.</div></div>'}
         <div class="card">
-            <div class="card-h"><div><h3>Carpeta de bases</h3><div class="sub">${carpeta ? `Vinculada: <b>${esc(carpeta.nombre)}</b>${permiso === 'granted' ? '' : ' · falta dar permiso de lectura'}` : 'Vincula una sola vez la carpeta donde están todas las bases (por ejemplo «Archivos 2026»).'}</div></div>
+            <div class="card-h"><div><h3>Carpeta de bases</h3><div class="sub">${carpeta ? `Vinculada: <b>${esc(carpeta.nombre)}</b>${permiso === 'granted' ? '' : ' · falta dar permiso de lectura'}` : 'Vincula una sola vez la carpeta donde están todas las bases (por ejemplo «Archivos 2026»). El vínculo queda guardado en este navegador: en otra computadora o en el celular no aparece.'}${!carpeta ? `<div class="hint" style="margin-top:6px">Los botones «${rap ? 'Sincronizar lo nuevo' : 'Sincronizar'}» y «Procesar todo el año» aparecen al vincular la carpeta. Con «Elegir archivos» también se sincroniza solo lo nuevo. Desde el celular conviene sincronizar en la computadora: las bases pesan cerca de 500 MB.</div>` : ''}</div></div>
                 <div class="tools">
                     ${fsDir() ? `<button class="btn" id="fCarpeta"><i class="fas fa-folder-open"></i> ${carpeta ? 'Cambiar carpeta' : 'Vincular carpeta'}</button>` : ''}
                     ${carpeta && permiso !== 'granted' ? '<button class="btn" id="fPermiso"><i class="fas fa-key"></i> Dar permiso</button>' : ''}
