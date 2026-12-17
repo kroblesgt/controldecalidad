@@ -680,11 +680,15 @@ export async function ficha(a, nombre, ctx) {
 // CRUCES: diccionario de motivos
 // =====================================================================
 let DIC = null;
+let DIC_LL = { campanas: [], grupos: [] };   // campañas y grupos del reporte de llamadas por agente
 export const cargarMotivos = async () => {
     if (DIC) return DIC;
-    try { const sn = await getDoc(doc(db, 'config', 'dic')); DIC = sn.exists() ? (sn.data().motivos || []) : []; } catch { DIC = []; }
+    try { const sn = await getDoc(doc(db, 'config', 'dic')), d = sn.exists() ? sn.data() : {}; DIC = d.motivos || []; DIC_LL = { campanas: d.campanas || [], grupos: d.grupos || [] }; } catch { DIC = []; }
     return DIC;
 };
+const campanaDe = (i) => i >= 0 ? (DIC_LL.campanas[i] || '') : '';
+/** Grupo de Neotel sin el número («28 - LLamadas Salientes» → «Llamadas salientes»). */
+const grupoDe = (i) => { const t = i >= 0 ? String(DIC_LL.grupos[i] || '').replace(/^\d+\s*-\s*/, '') : ''; return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/\bcola\b/g, 'Cola') : ''; };
 export const motivoDe = (i) => i >= 0 ? (DIC?.[i] || `Motivo ${i}`) : 'Sin tipificar';
 const esSistema = (i) => i >= 0 && /^RESOLUCIONES DE SISTEMA/i.test(DIC?.[i] || '');
 const categoriaDe = (i) => i >= 0 ? motivoDe(i).split(' › ')[0] : 'Sin tipificar';
@@ -951,6 +955,7 @@ export async function detalle(el, ctx) {
     // Una llamada puede tener varios tramos (sonó con un asesor y la tomó otro): se cuentan llamadas únicas
     const at = rows.filter(r => r.dir !== 1 && r.sub === 0), unicas = (fn) => new Set(rows.filter(fn).map(r => r.id)).size;
     const nSal = rows.filter(r => r.dir === 1).length, nSalC = rows.filter(r => r.dir === 1 && r.sub === 0).length;
+    const campVis = [...new Set(rows.map(r => r.camp).filter(c => c >= 0))].sort((x, y) => campanaDe(x).localeCompare(campanaDe(y)));
     // Entrantes contadas igual que el reporte de colas de Neotel (el del Resumen y Llamadas y servicio): solo las que entran por una cola;
     // cada asesor que atiende cuenta como una atendida (una transferida cuenta dos veces) y se suman las que nadie atendió
     const enCola = rows.filter(r => r.dir !== 1 && r.cola > 0), atNeo = enCola.filter(r => r.sub === 0);
@@ -968,6 +973,7 @@ export async function detalle(el, ctx) {
             <div class="toolbar">
                 <div class="search"><i class="fas fa-magnifying-glass"></i><input class="input sm" id="dq" placeholder="Teléfono, ID de llamada o asesor" style="min-width:260px"></div>
                 <select class="select sm" id="df">${FILTROS_DET.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+                ${campVis.length > 1 ? `<select class="select sm" id="dc"><option value="">Todas las campañas</option>${campVis.map(i => `<option value="${i}">${esc(campanaDe(i))}</option>`).join('')}</select>` : ''}
                 <div class="grow"></div><span class="muted" id="dn"></span>
             </div>
             <div id="tDet"></div>
@@ -977,8 +983,10 @@ export async function detalle(el, ctx) {
         { k: 'id', lbl: 'ID llamada' },
         { k: 'ani', lbl: 'Teléfono' },
         { k: 'nombre', lbl: 'Asesor', html: f => esc(f.nombre || '—'), exp: f => f.nombre },
-        { k: 'cola', lbl: 'Cola', html: f => f.dir === 1 && !f.cola ? '—' : esc(COLA_TXT[f.cola] || `Cola ${f.cola}`), exp: f => f.dir === 1 && !f.cola ? '' : COLA_TXT[f.cola] || f.cola },
+        // Sin cola (salientes, transferidas): se muestra el grupo de Neotel del reporte nuevo
+        { k: 'cola', lbl: 'Cola o grupo', html: f => f.cola ? esc(COLA_TXT[f.cola] || `Cola ${f.cola}`) : f.grp >= 0 ? `<span class="muted">${esc(grupoDe(f.grp))}</span>` : '—', exp: f => f.cola ? COLA_TXT[f.cola] || f.cola : grupoDe(f.grp) },
         { k: 'dir', lbl: 'Tipo', html: f => f.dir === 1 ? 'Saliente' : 'Entrante', exp: f => f.dir === 1 ? 'Saliente' : 'Entrante' },
+        ...(campVis.length ? [{ k: 'camp', lbl: 'Campaña', html: f => esc(campanaDe(f.camp) || '—'), exp: f => campanaDe(f.camp) }] : []),
         { k: 'sub', lbl: 'Estado', html: f => f.dir === 1 ? (f.sub === 0 ? 'Conectada' : chipEst('warn', 'No conectada')) : f.sub === 0 ? 'Atendida' : chipEst('bad', SUB_TXT[f.sub] || '—'),
             exp: f => f.dir === 1 ? (f.sub === 0 ? 'Conectada' : 'No conectada') : SUB_TXT[f.sub] },
         { k: 'dur', lbl: 'Duración', cls: 'r', fmt: fMS },
@@ -989,9 +997,9 @@ export async function detalle(el, ctx) {
         { k: 'rec', lbl: 'Recontacto', cls: 'c', html: f => f.rec === 1 ? chipEst('warn', 'Sí') : f.rec === 0 ? 'No' : '<span class="muted">—</span>', exp: f => f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : '' }
     ];
     const pintar = () => {
-        const q = $q('#dq').value.trim().toLowerCase(), fx = cumple[$q('#df').value];
+        const q = $q('#dq').value.trim().toLowerCase(), fx = cumple[$q('#df').value], cp = $q('#dc')?.value ?? '';
         const d = q.replace(/\D/g, '');
-        const vis = rows.filter(r => fx(r) && (!q || (d && (r.ani.includes(d) || r.id.includes(d))) || (r.nombre || '').toLowerCase().includes(q)));
+        const vis = rows.filter(r => fx(r) && (cp === '' || r.camp === Number(cp)) && (!q || (d && (r.ani.includes(d) || r.id.includes(d))) || (r.nombre || '').toLowerCase().includes(q)));
         $q('#dn').textContent = `${fInt(vis.length)} llamadas`;
         tabla(document.getElementById('tDet'), cols, { filas: vis, orden: { k: 'fh', dir: -1 }, exportar: 'Detalle de llamadas', hoja: 'Llamadas', filasMax: 300, alClic: f => fichaLlamada(f, rows) });
     };
@@ -999,15 +1007,17 @@ export async function detalle(el, ctx) {
     let tm = null;
     $q('#dq').oninput = () => { clearTimeout(tm); tm = setTimeout(pintar, 250); };
     $q('#df').onchange = pintar;
+    if ($q('#dc')) $q('#dc').onchange = pintar;
     pintar();
 }
 function fichaLlamada(f, rows) {
     const hist = f.ani && f.ani.length >= 8 ? rows.filter(r => r.ani === f.ani).sort((a, b) => (a.fecha + a.t).localeCompare(b.fecha + b.t) || a.t - b.t) : [];
     const it = (l, v) => `<div class="it"><span>${l}</span><b>${v}</b></div>`;
     modal({
-        titulo: `Llamada ${f.id}`, sub: `${fFecha(f.fecha)} · ${hms(f.t)} · ${COLA_TXT[f.cola] || 'Cola ' + f.cola}`, ancho: '900px',
+        titulo: `Llamada ${f.id}`, sub: `${fFecha(f.fecha)} · ${hms(f.t)} · ${f.dir === 1 ? 'Saliente' : 'Entrante'} · ${f.cola ? COLA_TXT[f.cola] || 'Cola ' + f.cola : grupoDe(f.grp) || 'Sin cola'}`, ancho: '900px',
         cuerpo: `<div class="kv">
-            ${it('Teléfono', esc(f.ani || '—'))}${it('Asesor', esc(f.nombre || '—'))}${it('Estado', esc(SUB_TXT[f.sub] || '—'))}${it('Duración con el asesor', fMS(f.dur))}
+            ${it('Teléfono', esc(f.ani || '—'))}${it('Asesor', esc(f.nombre || '—'))}${it('Estado', esc(f.dir === 1 ? (f.sub === 0 ? 'Conectada' : 'No conectada') : SUB_TXT[f.sub] || '—'))}${it('Duración con el asesor', fMS(f.dur))}
+            ${f.camp >= 0 ? it('Campaña', esc(campanaDe(f.camp))) : ''}${!f.cola && f.grp >= 0 ? it('Grupo en Neotel', esc(grupoDe(f.grp))) : ''}
             ${it('Motivo', `<span style="font-size:calc(13px * var(--tx, 1))">${esc(f.mot >= 0 ? f.motivo : 'Sin tipificar')}</span>`)}${it('Reclamo', f.recl ? 'Sí' : 'No')}
             ${it('NPS (PRE1)', f.p1 || '—')}${it('¿Se resolvió? (PRE2)', f.p2 === 1 ? 'Sí' : f.p2 === 2 ? 'No' : '—')}${it('Nota Sento', f.nota >= 0 ? f.nota : '—')}
             ${it('Volvió a llamar en 7 días', f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : 'Aún no se sabe')}</div>
@@ -1035,12 +1045,12 @@ export async function llamadasAgente(el, ctx) {
         <div class="grid k4">
             ${kpi({ lbl: 'Entrantes atendidas', icon: 'fa-phone', valor: A.at, anterior: P.at || null, nota: `Duración promedio ${fMS(A.durProm)}` })}
             ${kpi({ lbl: 'Ringing (sonó sin contestar)', icon: 'fa-bell', valor: A.perd, anterior: P.perd || null, mejor: -1, nota: `${fPct(A.pRing)} de las que le sonaron al asesor` })}
-            ${kpi({ lbl: 'Salientes conectadas', icon: 'fa-phone-volume', valor: A.salC, anterior: P.salC || null, nota: `${fPct(A.pCont)} de ${fInt(A.salT)} marcadas · ${fMS(A.durSProm)} promedio` })}
+            ${kpi({ lbl: 'Salientes conectadas', icon: 'fa-phone-volume', valor: A.salC, anterior: P.salC || null, nota: `${fPct(A.pCont)} de ${fInt(A.salT)} marcadas · ${fMS(A.durSProm)} promedio${A.salRT ? ` · ${fInt(A.salRC)} de RRSS` : ''}` })}
             ${kpi({ lbl: 'Salientes no conectadas', icon: 'fa-phone-slash', valor: A.salNC, anterior: P.salNC || null, mejor: -1, nota: `${fInt(A.salInt)} a extensiones o números cortos${A.dial ? ` · ${fInt(A.dial)} en dialing` : ''}` })}
         </div>
         <div class="grid c2">
             ${card('Entrantes por asesor', 'Atendidas y ringing (le sonó y no contestó)', `<div class="chart-box" style="height:${Math.max(320, Math.min(ases.length, 30) * 32 + 70)}px"><canvas id="gLaE"></canvas></div>`)}
-            ${card('Salientes por asesor', 'Conectadas y no conectadas', `<div class="chart-box" style="height:${Math.max(320, Math.min(ases.length, 30) * 32 + 70)}px"><canvas id="gLaS"></canvas></div>`)}
+            ${card('Salientes por asesor', A.salRT ? 'Conectadas por campaña (Distelsa y RRSS) y no conectadas' : 'Conectadas y no conectadas', `<div class="chart-box" style="height:${Math.max(320, Math.min(ases.length, 30) * 32 + 70)}px"><canvas id="gLaS"></canvas></div>`)}
         </div>
         ${card('Ringing por periodo', `Llamadas que le sonaron a un asesor y no contestó, por ${ctx.gran === 'dia' ? 'día' : ctx.gran}`, canvas('gLaR'))}
         ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha', '<div id="tLa"></div>', '<button class="btn sm" id="laCols"></button>')}`;
@@ -1051,7 +1061,8 @@ export async function llamadasAgente(el, ctx) {
             interaction: { mode: 'index', intersect: false }, plugins: { tooltip: { callbacks: { title: it => lista[it[0].dataIndex].nombre } } } }
     });
     barras('gLaE', top('at'), [['at', 'Atendidas', COLOR.azul], ['perd', 'Ringing', COLOR.rojo]]);
-    barras('gLaS', top('salT'), [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#9aa8bd']]);
+    barras('gLaS', top('salT'), A.salRT ? [['salDC', 'Conectadas Distelsa', COLOR.verde], ['salRC', 'Conectadas RRSS', COLOR.morado || '#7c5cc4'], ['salNC', 'No conectadas', '#9aa8bd']]
+        : [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#9aa8bd']]);
     const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.llam);
     grafica(document.getElementById('gLaR'), {
         type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
@@ -1074,13 +1085,18 @@ export async function llamadasAgente(el, ctx) {
         { k: 'durSProm', lbl: 'Duración saliente', cls: 'r', fmt: fMS },
         { k: 'salT', lbl: 'Salientes marcadas', cls: 'r', fmt: fInt },
         { k: 'salInt', lbl: 'A extensiones o números cortos', cls: 'r', fmt: fInt },
+        { k: 'salDC', lbl: 'Conectadas campaña Distelsa', cls: 'r', fmt: fInt, titulo: 'Salientes conectadas de la campaña DISTELSA' },
+        { k: 'salRC', lbl: 'Conectadas campaña RRSS', cls: 'r', fmt: fInt, titulo: 'Salientes conectadas de la campaña SALIENTE DISTELSA RRSS' },
+        { k: 'salRT', lbl: 'Marcadas campaña RRSS', cls: 'r', fmt: fInt },
+        { k: 'pContR', lbl: '% Contactabilidad RRSS', cls: 'r', fmt: fPct, titulo: 'Conectadas RRSS ÷ marcadas RRSS' },
         { k: 'dial', lbl: 'Dialing', cls: 'r', fmt: fInt },
         { k: 'total', lbl: 'Total de registros', cls: 'r', fmt: fInt }
     ];
     const PRE = [
         { id: 'uso', lbl: 'Más usadas', ks: ['at', 'perd', 'pRing', 'salC', 'salNC', 'pCont', 'durProm'] },
         { id: 'ent', lbl: 'Entrantes', ks: ['at', 'perd', 'pRing', 'dial', 'durProm'] },
-        { id: 'sal', lbl: 'Salientes', ks: ['salT', 'salC', 'salNC', 'pCont', 'durSProm', 'salInt'] }
+        { id: 'sal', lbl: 'Salientes', ks: ['salT', 'salC', 'salNC', 'pCont', 'durSProm', 'salInt'] },
+        { id: 'camp', lbl: 'Salientes por campaña', ks: ['salC', 'salDC', 'salRC', 'salRT', 'pContR'] }
     ];
     const pintar = (cols) => tabla(document.getElementById('tLa'), cols, { filas: ases, orden: { k: 'at', dir: -1 }, buscar: ['nombre'], exportar: 'Llamadas por agente', hoja: 'Llamadas',
         total: { nombre: 'Total', ...A }, alClic: f => ficha(f.a, f.nombre, ctx) });

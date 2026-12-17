@@ -202,6 +202,7 @@ export const serialToIso = (n) => {
 };
 /** Fecha en cualquiera de los formatos de los reportes → "AAAA-MM-DD". */
 export const fechaIso = (v) => {
+    if (typeof v === 'number' && v >= 19000101 && v <= 29991231) { const t = String(Math.trunc(v)); return `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`; }   // AAAAMMDD
     if (typeof v === 'number') return serialToIso(v);
     const s = String(v ?? '').trim();
     let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
@@ -321,10 +322,10 @@ export const emparejarNombre = (nombre, catalogo, alias = {}, areaPista = null) 
 // ---------------------------------------------------------------------
 /** Bases que lee la app. Se reconocen por el nombre del archivo (las de la carpeta «Archivos 2026» y las anteriores). */
 /** Versión del cálculo de los datos: si cambia, hay que volver a sincronizar. */
-export const VERSION_DATOS = 7;
+export const VERSION_DATOS = 8;
 export const FUENTES = [
     { id: 'horario', nombre: 'Horario de personal', archivo: 'Base Horario de Personal 2026.xlsx', prueba: n => /horario de personal/.test(n), desc: 'Maestro de asesores: área, empresa y horario de cada día.' },
-    { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base LLamadas por Agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante; une las demás bases por ID de llamada y teléfono.' },
+    { id: 'llamadas', nombre: 'Llamadas por agente', archivo: 'Base nueva de Reporte de llamadas por agente 2026.xlsx', prueba: n => /llamadas por agente/.test(n), desc: 'Cada llamada entrante y saliente (todas las hojas del archivo, con campaña y grupo); une las demás bases por ID de llamada y teléfono. Si hay dos archivos de llamadas por agente en la carpeta, se usa el más reciente.' },
     { id: 'tipif', nombre: 'Tipificaciones y reclamos', archivo: 'Base tipificaciones y Reclamos 2026.xlsx', prueba: n => /tipificacion/.test(n), desc: 'Categoría y motivo de cada llamada.' },
     { id: 'nps', nombre: 'NPS y FRC', archivo: 'Base NPS y FRC 2026.xlsx', prueba: n => /\bnps\b/.test(n), desc: 'Encuesta de cada llamada (PRE1 y PRE2).' },
     { id: 'notas', nombre: 'Resultados de calidad Sento', archivo: 'Base Resultados de calidad Sento.xlsx', prueba: n => /sento/.test(n), desc: 'Calificación Sento AI de cada llamada evaluada.' },
@@ -774,18 +775,26 @@ export async function leerTipif(file, op = {}) {
  */
 export async function leerLlamadas(file, op = {}, ctx = {}) {
     const libro = await XlsxStream.open(file);
-    const hoja = hojaCon(libro, ['Base'], n => /base/i.test(n)) || libro.sheetNames[0];
-    const L = { id: [], f: [], t: [], ini: [], fin: [], a: [], ani: [], cola: [], sub: [], dur: [], mot: [], recl: [], nps: [], nota: [], rec: [], dir: [] };
+    // El reporte nuevo viene partido en varias hojas (Base1, Base2…): se leen todas las que traen los encabezados de llamadas
+    const hojas = libro.sheetNames.filter(n => /base/i.test(n));
+    if (!hojas.length) hojas.push(libro.sheetNames[0]);
+    const L = { id: [], f: [], t: [], ini: [], fin: [], a: [], ani: [], cola: [], sub: [], dur: [], mot: [], recl: [], nps: [], nota: [], rec: [], dir: [], camp: [], grp: [] };
     const asesores = new Map(), usadas = new Set(); let C = null, filas = 0, maxAbs = 0;
     const T = ctx.tipif, N = ctx.nps, S = ctx.notas;
     const SUB = { agent: 0, ringing: 1, queued: 2, '': 3, dialing: 4 };
+    // Campañas y grupos (columnas del reporte nuevo): cada nombre conserva su número entre sincronizaciones
+    const campanas = [...(op.campanas || [])], grupos = [...(op.grupos || [])];
+    const iCamp = new Map(campanas.map((x, i) => [x, i])), iGrp = new Map(grupos.map((x, i) => [x, i]));
+    const indice = (lista, mapa, v) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); if (!t || t === 'undefined') return -1; if (!mapa.has(t)) { mapa.set(t, lista.length); lista.push(t); } return mapa.get(t); };
     const corte = corteDe(op);
-    await libro.rows(hoja, (r, n) => {
+    for (const hoja of hojas) await libro.rows(hoja, (r, n) => {
         if (n === 1) {
             const H = r.map(norm);
             C = { id: columna(H, 'IDLLAMADA'), us: columna(H, 'USUARIO'), cola: columna(H, 'COLA'), sub: columna(H, 'SUB_ESTADO'), ani: columna(H, 'ANI_TELEFONO'),
                 ini: columna(H, 'INICIO'), fin: columna(H, 'FIN'), dur: columna(H, 'DURACION_AGENTE'), dir: columna(H, 'DIRECCION') };
-            exigir(C, hoja); if (corte) corte.col = C.ini; return;
+            exigir(C, hoja);
+            Object.assign(C, { camp: columna(H, ['NOMBRE_CAMPAÑA', 'NOMBRE_CAMPANA']), grp: columna(H, 'GRUPO'), grpAg: columna(H, 'GRUPOS_DEL_AGENTE') });
+            if (corte) corte.col = C.ini; return;
         }
         // Entrantes y salientes (las salientes solo cuentan por asesor; recontactos y motivos son de las entrantes)
         const dir = norm(r[C.dir]) === 'entrante' ? 0 : norm(r[C.dir]) === 'saliente' ? 1 : -1;
@@ -804,13 +813,25 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
         L.id.push(id); L.f.push(a0.f); L.t.push(a0.s); L.ini.push(ini); L.fin.push(fin); L.a.push(ag); L.ani.push(ani); L.cola.push(cola); L.sub.push(sub);
         L.dur.push(num(r[C.dur])); L.mot.push(T?.porLlamada.get(id) ?? -1); L.recl.push(T?.reclamos.has(id) ? 1 : 0);
         L.nps.push(N?.porLlamada.get(id) ?? -1); L.nota.push(nota); L.rec.push(-1); L.dir.push(dir);
-        if (ag && dir === 0) {
+        L.camp.push(C.camp >= 0 ? indice(campanas, iCamp, r[C.camp]) : -1); L.grp.push(C.grp >= 0 ? indice(grupos, iGrp, r[C.grp]) : -1);
+        if (ag) {
             const o = asesores.get(ag) || { nombre: nombreDe(r[C.us]), colas: {} };
-            if (sub === 0 && COLA_NOMBRE[cola]) o.colas[COLA_NOMBRE[cola]] = (o.colas[COLA_NOMBRE[cola]] || 0) + 1;
+            if (dir === 0 && sub === 0 && COLA_NOMBRE[cola]) o.colas[COLA_NOMBRE[cola]] = (o.colas[COLA_NOMBRE[cola]] || 0) + 1;
+            // Grupos del agente en Neotel (p. ej. «1 - DISTELSA, 5 - COLA SERVICIO TECNICO»): el último que se vio
+            if (C.grpAg >= 0 && r[C.grpAg]) o.grupos = String(r[C.grpAg]).replace(/\s+/g, ' ').trim();
             asesores.set(ag, o);
         }
-    }, { desde: corte, onProgress: progreso(op, 'Leyendo llamadas') });
-    for (const o of asesores.values()) { o.origen = Object.entries(o.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || ''; delete o.colas; }
+    }, { desde: corte, onProgress: progreso(op, `Leyendo llamadas${hojas.length > 1 ? ` (hoja ${hoja})` : ''}`) });
+    for (const o of asesores.values()) {
+        o.origen = Object.entries(o.colas).sort((x, y) => y[1] - x[1])[0]?.[0] || '';
+        // Sin entrantes atendidas: el área sale de sus grupos de Neotel, solo si pertenece a una única cola de llamadas
+        // (los números de grupo no son los de cola: «11 - COLA REDES…» no es Viajes MAX, por eso se compara por nombre)
+        if (!o.origen && o.grupos) {
+            const areas = new Set(o.grupos.split(/,\s*/).map(g => g.replace(/^\d+\s*-\s*/, '')).filter(g => /\bcola\b/i.test(g) && !/venta|encuesta/i.test(norm(g))).map(areaDe).filter(a => a !== 'otras'));
+            if (areas.size === 1) { const ar = [...areas][0], nom = Object.values(COLA_NOMBRE).find(n => areaDe(n) === ar); if (nom) { o.origen = nom; o.porGrupo = true; } }
+        }
+        delete o.colas;
+    }
     // Recontactos
     // (se excluyen números con más de 50 entrantes en la base: conmutadores, tiendas, números internos)
     const SIETE = 7 * 86400, orden = [], frec = new Map();
@@ -833,7 +854,7 @@ export async function leerLlamadas(file, op = {}, ctx = {}) {
     }
     const sentoTotal = S ? [...S.porLlamada.values()].reduce((x, l) => x + l.length, 0) : 0;
     const ent = (i) => L.dir[i] === 0;
-    return { fuente: 'llamadas', L, asesores, filas, frecuentes: [...frecuentes], salientes: L.dir.filter(d => d === 1).length,
+    return { fuente: 'llamadas', L, asesores, filas, frecuentes: [...frecuentes], campanas, grupos, hojas, salientes: L.dir.filter(d => d === 1).length,
         cruce: { tipif: L.mot.filter((x, i) => x >= 0 && ent(i)).length, nps: L.nps.filter((x, i) => x >= 0 && ent(i)).length, notas: L.nota.filter(x => x >= 0).length, sentoTotal } };
 }
 
@@ -846,25 +867,27 @@ export function cruzar(lect, snaps = [], areaAsesor = () => 'otras') {
     const ll = lect.llamadas;
     if (ll) {
         const L = ll.L, porA = new Map(), porM = new Map();
+        // Campaña de salientes por redes sociales (NOMBRE_CAMPAÑA del reporte nuevo, p. ej. «SALIENTE DISTELSA RRSS»)
+        const rrss = new Set((ll.campanas || []).map((c, i) => /rrss|redes/i.test(c) ? i : -1).filter(i => i >= 0));
         // Cierres automáticos del sistema (p. ej. TimeoutCategorization): no cuentan como tipificadas por el asesor
         const sistema = new Set((lect.tipif?.motivos || []).map((m, i) => /^resoluciones de sistema/.test(norm(m)) ? i : -1).filter(i => i >= 0));
         for (let i = 0; i < L.id.length; i++) {
             const f = L.f[i], sal = L.dir[i] === 1;
             // Las salientes no tienen cola: se ubican en el área del asesor que llamó
             const area = sal ? (L.a[i] ? areaAsesor(L.a[i]) : 'otras') : areaCola(L.cola[i]);
-            out.det.push({ f, area, a: L.a[i], fila: [L.t[i], L.a[i], L.ani[i], L.cola[i], L.sub[i], L.dur[i], L.mot[i], L.recl[i], L.nps[i], L.nota[i], L.rec[i], L.id[i], L.dir[i]] });
+            out.det.push({ f, area, a: L.a[i], fila: [L.t[i], L.a[i], L.ani[i], L.cola[i], L.sub[i], L.dur[i], L.mot[i], L.recl[i], L.nps[i], L.nota[i], L.rec[i], L.id[i], L.dir[i], L.camp[i], L.grp[i]] });
             if (sal) {
                 // Por asesor: conectadas, no conectadas y llamadas a números cortos (extensiones o transferencias)
                 if (L.a[i]) {
-                    const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-                    if (L.ani[i].length < 8) v[9]++; else if (L.sub[i] === 0) { v[7]++; v[11] += L.dur[i]; } else v[8]++;
+                    const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    if (L.ani[i].length < 8) v[9]++; else if (L.sub[i] === 0) { v[7]++; v[11] += L.dur[i]; if (rrss.has(L.camp[i])) v[12]++; } else { v[8]++; if (rrss.has(L.camp[i])) v[13]++; }
                     porA.set(k, v);
                 }
                 continue;
             }
             const p1 = L.nps[i] >= 0 ? Math.floor(L.nps[i] / 10) : 0, p2 = L.nps[i] >= 0 ? L.nps[i] % 10 : 0;
             if (L.a[i]) {
-                const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                const k = `${L.a[i]}|${f}`, v = porA.get(k) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
                 if (L.sub[i] === 0) { v[0]++; if (L.rec[i] >= 0) { v[1]++; v[2] += L.rec[i]; } if (L.mot[i] >= 0 && !sistema.has(L.mot[i])) v[3]++; v[4] += L.recl[i]; v[6] += L.dur[i]; }
                 else if (L.sub[i] === 1) v[5]++;
                 else if (L.sub[i] === 4) v[10]++;
@@ -918,7 +941,7 @@ export const prioridadOrigen = (fuente, a) => {
     if (!t || t === 'pendiente') return 0;
     if (fuente === 'horario') return 4;
     if (fuente === 'prod') return a.datos ? 3 : 1;
-    if (fuente === 'llamadas') return 3;
+    if (fuente === 'llamadas') return a.porGrupo ? 2 : 3;   // por grupos de Neotel (sin entrantes atendidas) vale menos
     if (fuente === 'nps') return 2;
     return 1;
 };
@@ -935,8 +958,8 @@ export const COLUMNAS = {
     notas: ['a', 'dia', 'suma', 'n'],
     nps: ['a', 'dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
     npsa: ['dia', 'p', 'ne', 'de', 'nr', 'si', 'no'],
-    det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id', 'dir'],
-    llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS'],
+    det: ['dia', 't', 'a', 'ani', 'cola', 'sub', 'dur', 'mot', 'recl', 'nps', 'nota', 'rec', 'id', 'dir', 'camp', 'grp'],
+    llam: ['a', 'dia', 'at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS', 'salRC', 'salRNC'],
     tipa: ['dia', 'mot', 'n', 'ev', 'rec', 'p', 'ne', 'de', 'si', 'no', 'notaS', 'notaN', 'recl'],
     adh: ['a', 'dia', 'prog', 'entP', 'salP', 'ent', 'sal', 'tarde', 'antes', 'login', 'progS', 'admin', 'bano', 'alm', 'desc', 'coach', 'aus'],
     cal: ['dia', 'a', 'cola', ...CAL_CAMPOS]

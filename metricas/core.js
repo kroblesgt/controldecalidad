@@ -364,9 +364,10 @@ export const Agg = {
     notas(rows) { const t = sumar(rows, ['suma', 'n']); return { ...t, nota: t.n ? t.suma / t.n : null }; },
     /** Llamadas por asesor (cruce): atendidas, recontactos y tipificación */
     llam(rows) {
-        const t = sumar(rows, ['at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS']);
-        const salT = t.salC + t.salNC;
-        return { ...t, salT, salTodas: salT + t.salInt, pCont: salT ? t.salC / salT : null, pRing: (t.at + t.perd) ? t.perd / (t.at + t.perd) : null,
+        const t = sumar(rows, ['at', 'ev', 'rec', 'tip', 'recl', 'perd', 'dur', 'salC', 'salNC', 'salInt', 'dial', 'durS', 'salRC', 'salRNC']);
+        const salT = t.salC + t.salNC, salRT = t.salRC + t.salRNC;
+        // Salientes por campaña: RRSS (redes sociales) y el resto (campaña Distelsa)
+        return { ...t, salT, salTodas: salT + t.salInt, salRT, salDC: t.salC - t.salRC, salDT: salT - salRT, pContR: salRT ? t.salRC / salRT : null, pCont: salT ? t.salC / salT : null, pRing: (t.at + t.perd) ? t.perd / (t.at + t.perd) : null,
             durSProm: t.salC ? t.durS / t.salC : null, total: t.at + t.perd + t.dial + salT + t.salInt, frcReal: t.ev ? 1 - t.rec / t.ev : null, pRec: t.ev ? t.rec / t.ev : null, pTip: t.at ? t.tip / t.at : null, pRecl: t.at ? t.recl / t.at : null, durProm: t.at ? t.dur / t.at : null };
     },
     /** Motivos por área (cruce) */

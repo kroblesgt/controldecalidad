@@ -53,12 +53,14 @@ async function refrescarManifest() {
  * El área solo la cambia una fuente igual o más confiable que la que la definió (ver prioridadOrigen).
  * Devuelve { cambios: documentos a guardar, movidos: asesores existentes que cambiaron de área }.
  */
+/** «1 - DISTELSA, 5 - COLA SERVICIO TECNICO» → «Distelsa, Cola Servicio Tecnico» */
+const gruposCortos = (g) => g ? String(g).split(/,\s*/).map(x => x.replace(/^\d+\s*-\s*/, '').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase())).join(', ') : '—';
 function actualizarCatalogo(cat, lectura, alias) {
     const cambios = new Map(), movidos = new Set();
     const tocar = (id, datos) => { const nuevo = { ...(cat.get(id) || {}), ...datos }; cat.set(id, nuevo); cambios.set(id, nuevo); };
     for (const [id, a] of lectura.asesores || []) {
         const prev = cat.get(id), p = F.prioridadOrigen(lectura.fuente, a);
-        if (!prev) { tocar(id, { id, nombre: a.nombre || id, origen: a.origen || '', origenP: p, area: F.areaDe(a.origen), empresa: a.empresa || 'na', activo: true, manual: {} }); continue; }
+        if (!prev) { tocar(id, { id, nombre: a.nombre || id, origen: a.origen || '', origenP: p, area: F.areaDe(a.origen), empresa: a.empresa || 'na', activo: true, manual: {}, ...(a.grupos ? { grupos: a.grupos } : {}) }); continue; }
         const upd = {};
         if (!prev.manual?.nombre && a.nombre && a.nombre.length > (prev.nombre || '').length) upd.nombre = a.nombre;
         if (a.origen && p >= (prev.origenP ?? 0) && (a.origen !== prev.origen || p !== prev.origenP)) {
@@ -67,6 +69,7 @@ function actualizarCatalogo(cat, lectura, alias) {
             if (!prev.manual?.area && area !== prev.area) { upd.area = area; movidos.add(id); }
         }
         if (a.empresa && a.empresa !== 'na' && !prev.manual?.empresa && a.empresa !== (prev.empresa || 'na')) { upd.empresa = a.empresa; movidos.add(id); }
+        if (a.grupos && a.grupos !== prev.grupos) upd.grupos = a.grupos;
         if (Object.keys(upd).length) tocar(id, upd);
     }
     if (lectura.fuente === 'notas') {
@@ -199,10 +202,11 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
     if (!ids.length) throw new Error('No se reconoció ninguna base. Revisa los nombres de los archivos.');
     // Solo lo nuevo: se leen las filas desde «lectura» y se guarda desde «corte»; los meses anteriores quedan como estaban
     const rap = completa ? null : corteRapido();
-    let previo = { motivos: [], frecuentes: [] };
+    let previo = { motivos: [], frecuentes: [], campanas: [], grupos: [] };
     if (rap) {
         const [dic, cr] = await Promise.all([getDoc(doc(db, 'config', 'dic')), getDoc(doc(db, 'config', 'cruce'))]);
-        previo = { motivos: dic.exists() ? dic.data().motivos || [] : [], frecuentes: cr.exists() ? cr.data().frecuentes || [] : [] };
+        const dd = dic.exists() ? dic.data() : {};
+        previo = { motivos: dd.motivos || [], campanas: dd.campanas || [], grupos: dd.grupos || [], frecuentes: cr.exists() ? cr.data().frecuentes || [] : [] };
     }
     // 1) Lectura (0-60 %), repartida según el tamaño de cada archivo
     const total = ids.reduce((s, id) => s + (archivos[id].size || 1), 0);
@@ -216,7 +220,7 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
         const f = await copiaFresca(archivos[id], handles[id], nombre, ui, Math.round(base));
         meta[id] = { name: f.name, lastModified: f.lastModified, size: f.size };
         const op = { onProgress: async (pct) => { ui(`Leyendo ${nombre}${rap ? ' (desde el ' + rap.corte.slice(8) + '/' + rap.corte.slice(5, 7) + ')' : ''}… ${pct}%`, Math.round(base + pct / 100 * peso)); await pausa(); } };
-        if (rap && id !== 'horario') Object.assign(op, { desde: rap.lectura, motivos: previo.motivos, frecuentes: previo.frecuentes });
+        if (rap && id !== 'horario') Object.assign(op, { desde: rap.lectura, motivos: previo.motivos, frecuentes: previo.frecuentes, campanas: previo.campanas, grupos: previo.grupos });
         lect[id] = await F.LECTORES[id](f, op, { tipif: lect.tipif, nps: lect.nps, notas: lect.notas });
         hecho += f.size || 1;
         await pausa();
@@ -271,7 +275,8 @@ export async function sincronizarTodo(archivos, ui = () => {}, handles = {}, { c
         const fn = meta.notas;
         await setDoc(doc(db, 'config', 'resultados'), { json, archivo: fn.name, modificado: new Date(fn.lastModified).toISOString(), actualizado: ahoraIso() });
     }
-    if (lect.tipif) await setDoc(doc(db, 'config', 'dic'), { motivos: lect.tipif.motivos, actualizado: ahoraIso() });
+    if (lect.tipif || lect.llamadas) await setDoc(doc(db, 'config', 'dic'), { ...(lect.tipif ? { motivos: lect.tipif.motivos } : {}),
+        ...(lect.llamadas ? { campanas: lect.llamadas.campanas || [], grupos: lect.llamadas.grupos || [] } : {}), actualizado: ahoraIso() }, { merge: true });
     // Solo lo nuevo: se guardan los días desde el corte (los 8 días de contexto ya están guardados)
     if (rap) for (const ds of Object.keys(regs)) regs[ds] = regs[ds].filter(r => r.f >= rap.corte);
     // Números frecuentes (más de 50 entrantes): se recuerdan de la sincronización completa
@@ -487,7 +492,7 @@ export async function asesores(el) {
         if (fEmp) vis = vis.filter(a => val(a, 'empresa') === fEmp);
         if (soloSinEmp) vis = vis.filter(a => (val(a, 'empresa') || 'na') === 'na');
         $('#acount', el).textContent = `${vis.length} de ${cat.length} asesores`;
-        $('#atbl', el).innerHTML = `<thead><tr><th style="width:30px"><input type="checkbox" id="aall"></th><th>Código</th><th>Nombre</th><th>Área</th><th>Empresa</th><th>Origen en los reportes</th><th class="c">Visible</th><th></th></tr></thead><tbody>
+        $('#atbl', el).innerHTML = `<thead><tr><th style="width:30px"><input type="checkbox" id="aall"></th><th>Código</th><th>Nombre</th><th>Área</th><th>Empresa</th><th>Origen en los reportes</th><th>Grupos en Neotel</th><th class="c">Visible</th><th></th></tr></thead><tbody>
             ${vis.map(a => `<tr data-id="${esc(a.id)}" style="${val(a, 'activo') === false ? 'opacity:.55' : ''}">
                 <td><input type="checkbox" class="sel" ${sel.has(a.id) ? 'checked' : ''}></td>
                 <td>${a.id.startsWith('n_') ? '<span class="chip warn">Sin código</span>' : esc(a.id)}</td>
@@ -495,8 +500,9 @@ export async function asesores(el) {
                 <td><select class="select sm" data-k="area">${AREAS.map(x => `<option value="${x.id}" ${val(a, 'area') === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></td>
                 <td><select class="select sm" data-k="empresa">${EMPS.map(x => `<option value="${x.id}" ${(val(a, 'empresa') || 'na') === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></td>
                 <td class="muted">${esc(a.origen || '—')}</td>
+                <td class="muted" style="white-space:normal;max-width:280px;font-size:calc(12px * var(--tx, 1))">${esc(gruposCortos(a.grupos))}</td>
                 <td class="c"><input type="checkbox" data-k="activo" ${val(a, 'activo') !== false ? 'checked' : ''}></td>
-                <td>${a.id.startsWith('n_') ? '<button class="btn sm" data-vinc>Vincular</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">Sin asesores. Sincroniza Productividad o NPS para llenar el catálogo.</td></tr>'}</tbody>`;
+                <td>${a.id.startsWith('n_') ? '<button class="btn sm" data-vinc>Vincular</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">Sin asesores. Sincroniza Productividad o NPS para llenar el catálogo.</td></tr>'}</tbody>`;
         el.querySelectorAll('#atbl tbody tr[data-id]').forEach(tr => {
             const id = tr.dataset.id;
             tr.querySelectorAll('[data-k]').forEach(inp => inp.onchange = () => {
