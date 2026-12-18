@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta, escalaTexto
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta, escalaTexto, areasFiltro
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -144,7 +144,7 @@ export async function resumen(el, ctx) {
         kpi({ lbl: 'NPS', icon: 'fa-face-smile', valor: Q.nps, anterior: QA.nps, fmt: fNps, est: estado('nps', Q.nps, ar), metaTxt: metaTexto('nps', ar, fNps), nota: `${fInt(Q.resp)} respuestas` }),
         kpi({ lbl: 'FRC', icon: 'fa-circle-check', valor: Q.frc, anterior: QA.frc, fmt: fPct, est: estado('frc', Q.frc, ar), metaTxt: metaTexto('frc', ar, fPct) }));
     const g2 = granTendencia(ctx);
-    const multiArea = ctx.area === '*' && areasVisibles().length > 1;
+    const multiArea = ctx.area === '*' && areasFiltro().length > 1;
     el.innerHTML = `
         <div class="grid k4">${tarjetas.join('')}</div>
         <div class="grid">
@@ -179,7 +179,7 @@ export async function resumen(el, ctx) {
             options: { spanGaps: true, plugins: { legend: { display: mLph.length > 0 }, tooltip: { callbacks: { label: tipLabel(v => fDec(v, 2)) } } } } });
     }
     if (multiArea) {
-        const filas = areasVisibles().map(a => {
+        const filas = areasFiltro().map(a => {
             const c = Agg.colas(colas.filter(r => r.area === a)), c2 = Agg.c20(c20.filter(r => r.area === a)), p = Agg.prod(prod.filter(r => r.area === a));
             const n = Agg.notas(notas.filter(r => r.area === a)), q = Agg.nps(nps.filter(r => r.area === a));
             return { area: a, nombre: nombreArea(a), tot: c.tot || null, servicio: c.servicio, servicio20: c2.servicio20, abandono: c.abandono, lph: p.lph, tmo: p.tmo, nota: n.nota, nps: q.nps, frc: q.frc, asesores: new Set(prod.filter(r => r.area === a).map(r => r.a)).size || null };
@@ -228,7 +228,7 @@ export async function llamadas(el, ctx) {
                 hmBotones ? '<div class="seg" id="hmNS"><button class="on" data-v="15">15 s</button><button data-v="20">20 s</button></div>' : '')}
         </div>
         ${card('Detalle por periodo', '', '<div id="tPer"></div>')}
-        ${ctx.area === '*' && areasVisibles().length > 1 ? card('Detalle por área', '', '<div id="tArea"></div>') : ''}`;
+        ${ctx.area === '*' && areasFiltro().length > 1 ? card('Detalle por área', '', '<div id="tArea"></div>') : ''}`;
     // Tendencia
     const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.colas), m20 = porPeriodo(r20, ctx.gran, Agg.c20);
     graficaServicio(document.getElementById('gTend'), ks, ctx.gran, m, m20, ar);
@@ -294,7 +294,7 @@ export async function llamadas(el, ctx) {
     tabla(document.getElementById('tPer'), colsP, { filas: filasP, orden: { k: 'k', dir: 1 }, total: { k: 'Total', periodo: `${fFecha(ctx.desde)} al ${fFecha(ctx.hasta)}`, ...C, servicio20: C2.servicio20 }, exportar: 'Llamadas por periodo', hoja: 'Por periodo' });
     const tA = document.getElementById('tArea');
     if (tA) {
-        const filasA = areasVisibles().map(a => ({ area: a, nombre: nombreArea(a), ...Agg.colas(rows.filter(r => r.area === a)), servicio20: Agg.c20(r20.filter(r => r.area === a)).servicio20 })).filter(f => f.tot);
+        const filasA = areasFiltro().map(a => ({ area: a, nombre: nombreArea(a), ...Agg.colas(rows.filter(r => r.area === a)), servicio20: Agg.c20(r20.filter(r => r.area === a)).servicio20 })).filter(f => f.tot);
         tabla(tA, [{ k: 'nombre', lbl: 'Área', first: true, html: f => `<span class="name">${esc(f.nombre)}</span>` }, ...colsP.slice(1).map(c => ({ ...c, est: c.est ? (f) => estado(c.k, f[c.k], f.area) : undefined }))],
             { filas: filasA, orden: { k: 'tot', dir: -1 }, exportar: 'Llamadas por área', hoja: 'Por área' });
     }
