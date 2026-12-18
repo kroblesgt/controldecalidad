@@ -266,6 +266,8 @@ export const misAreas = () => verTodo() ? ['*'] : (lista(S.perfil?.areas).length
 export const misEmpresas = () => verTodo() ? ['*'] : (lista(S.perfil?.empresas).length ? S.perfil.empresas : lista(S.rol?.empresas));
 export const todasEmpresas = () => misEmpresas().includes('*');
 export const areasVisibles = () => { const m = misAreas(); return m.includes('*') ? areasConfig().map(a => a.id) : areasConfig().map(a => a.id).filter(a => m.includes(a)); };
+/** Áreas marcadas en el filtro de arriba (varias con checks); si no hay varias marcadas, todas las visibles. */
+export const areasFiltro = () => { const v = areasVisibles(), sel = lista(S.filtros?.areas).filter(a => v.includes(a)); return sel.length > 1 ? sel : v; };
 export const empresasVisibles = () => { const m = misEmpresas(); return m.includes('*') ? EMPRESAS.map(e => e.id) : EMPRESAS.map(e => e.id).filter(e => m.includes(e)); };
 /** Permisos nuevos (configuración versión 4); mientras el administrador no entra, valen los de antes. */
 const ANTES = { resumen: () => ['metricas', 'productividad', 'notas', 'nps', 'desempeno'].some(p => puede(p) && (p !== 'metricas' || todasEmpresas())), llamAgente: () => puede('productividad'), recontactos: () => puede('tipif') };
@@ -429,10 +431,11 @@ export const limpiarCache = () => { Datos.mem.clear(); return Cache.limpiar(); }
 export const Datos = {
     mem: new Map(),
     /** Particiones del manifiesto que cubren el rango, dentro de lo que el usuario puede ver. */
-    partes(ds, desde, hasta, { area = '*', emp = '*', ocultos = false } = {}) {
+    partes(ds, desde, hasta, { area = '*', emp = '*', ocultos = false, propias = false } = {}) {
         const parts = S.manifest?.parts || {};
         const meses = new Set(mesesEntre(desde, hasta));
-        const areas = new Set(area === '*' ? areasVisibles() : [area].filter(a => areasVisibles().includes(a)));
+        // «Todas» = las marcadas en el filtro de arriba; el Análisis personalizado trae sus propias áreas (propias)
+        const areas = new Set(area === '*' ? (propias ? areasVisibles() : areasFiltro()) : [area].filter(a => areasVisibles().includes(a)));
         const emps = new Set(emp === '*' ? empresasVisibles() : [emp].filter(e => empresasVisibles().includes(e)));
         // Asesores ocultos (team leaders, usuarios de prueba…): sus datos se guardan aparte y solo se leen a pedido de quien ve todo
         if (ocultos && verTodo() && (emp === '*' || emp === 'oculto')) emps.add('oculto');

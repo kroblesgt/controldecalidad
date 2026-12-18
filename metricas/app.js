@@ -190,10 +190,11 @@ function derivar(f) {
 }
 function filtrosIniciales() {
     const g = lsGet(`metricas.filtros.${S.user.uid}`, {});
-    let f = { modo: g.modo, dia: g.dia, semana: g.semana, mes: g.mes, anio: g.anio, desde: g.desde, hasta: g.hasta, ns: g.ns || 'ambos', area: g.area || '*', emp: g.emp || '*' };
+    let f = { modo: g.modo, dia: g.dia, semana: g.semana, mes: g.mes, anio: g.anio, desde: g.desde, hasta: g.hasta, ns: g.ns || 'ambos', area: g.area || '*', areas: Array.isArray(g.areas) ? g.areas : [], emp: g.emp || '*' };
     if (!f.modo) f = desdePreset(f, g.preset || 'mes', g.desde, g.hasta);
     if (f.area !== '*' && !areasVisibles().includes(f.area)) f.area = '*';
     if (f.emp !== '*' && !empresasVisibles().includes(f.emp)) f.emp = '*';
+    f.areas = f.areas.filter(a => areasVisibles().includes(a)); if (f.areas.length < 2) f.areas = [];
     if (areasVisibles().length === 1) f.area = areasVisibles()[0];
     return derivar(f);
 }
@@ -201,11 +202,13 @@ window.metricasFiltros = (fx) => {
     const f = S.filtros;
     if (fx.modo) Object.assign(f, { modo: fx.modo, dia: fx.dia, semana: fx.semana, mes: fx.mes, anio: fx.anio, desde: fx.desde, hasta: fx.hasta });
     else if (fx.preset || (fx.desde && fx.hasta)) desdePreset(f, fx.preset === 'custom' ? '' : fx.preset, fx.desde, fx.hasta);
-    if (fx.area) f.area = fx.area; if (fx.emp) f.emp = fx.emp;
+    if (fx.area) { f.area = fx.area; f.areas = []; } if (Array.isArray(fx.areas)) { f.areas = fx.areas; if (fx.areas.length > 1) f.area = '*'; } if (fx.emp) f.emp = fx.emp;
     if (f.area !== '*' && !areasVisibles().includes(f.area)) f.area = '*';
     if (f.emp !== '*' && !empresasVisibles().includes(f.emp)) f.emp = '*';
     derivar(f); guardarFiltros(); irA(S.ruta);
 };
+/** «Todas las áreas», el nombre de una o las marcadas («Oficinas Centrales, Servicio Técnico» o «4 áreas») */
+const textoAreas = (f) => f.area !== '*' ? nombreArea(f.area) : f.areas?.length > 1 ? (f.areas.length <= 2 ? f.areas.map(nombreArea).join(', ') : `${f.areas.length} áreas`) : 'Todas las áreas';
 const guardarFiltros = () => { const { _r, ...f } = S.filtros; lsSet(`metricas.filtros.${S.user.uid}`, f); };
 
 // ---------------------------------------------------------------------
@@ -326,12 +329,12 @@ function pintarFiltros(mod) {
         ${grupo('Ver', `<span class="seg" id="fModo">${MODOS.map(([v, l]) => `<button data-v="${v}" class="${f.modo === v ? 'on' : ''}">${l}</button>`).join('')}</span>`)}
         ${elegir}${paso}
         ${['resumen', 'llamadas'].includes(mod.id) ? grupo('Nivel de servicio', `<span class="seg" id="fNs">${[['15', '15 s'], ['20', '20 s'], ['ambos', 'Ambos']].map(([v, l]) => `<button data-v="${v}" class="${(f.ns || 'ambos') === v ? 'on' : ''}">${l}</button>`).join('')}</span>`) : ''}
-        ${areas.length > 1 && !propios ? grupo('Área', `<select class="select sm" id="fAr"><option value="*">Todas las áreas</option>${areas.map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${esc(nombreArea(a))}</option>`).join('')}</select>`, f.area !== '*') : ''}
+        ${areas.length > 1 && !propios ? grupo('Área', `<button class="select sm fsel" id="fAr" type="button">${esc(textoAreas(f))}</button>`, f.area !== '*' || f.areas?.length > 1) : ''}
         ${verEmp ? grupo('Empresa', `<select class="select sm" id="fEm"><option value="*">Todas las empresas</option>${emps.map(e => `<option value="${e}" ${f.emp === e ? 'selected' : ''}>${esc(nombreEmpresa(e))}</option>`).join('')}</select>`, f.emp !== '*') : ''}
-        ${!porDefecto || (!propios && ((f.area !== '*' && areas.length > 1) || f.emp !== '*')) ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
+        ${!porDefecto || (!propios && (((f.area !== '*' || f.areas?.length) && areas.length > 1) || f.emp !== '*')) ? '<button class="btn ghost sm freset" id="fReset" title="Volver a: este mes, todas las áreas y empresas"><i class="fas fa-rotate-left"></i> Restablecer</button>' : ''}`;
     tg.querySelector('.n').classList.toggle('hidden', !$('#fReset'));
     const aplicar = () => { derivar(f); pintarFiltros(mod); guardarFiltros(); mostrar(); };
-    if ($('#fReset')) $('#fReset').onclick = () => { f.modo = 'mes'; f.mes = T.slice(0, 7); f.anio = T.slice(0, 4); if (areas.length > 1) f.area = '*'; f.emp = '*'; aplicar(); };
+    if ($('#fReset')) $('#fReset').onclick = () => { f.modo = 'mes'; f.mes = T.slice(0, 7); f.anio = T.slice(0, 4); if (areas.length > 1) { f.area = '*'; f.areas = []; } f.emp = '*'; aplicar(); };
     // Al cambiar de modo se conserva la fecha que se estaba viendo
     $('#fModo').querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.v === f.modo) return;
@@ -368,7 +371,38 @@ function pintarFiltros(mod) {
     const sigFuera = { dia: () => sumarDias(f.dia, 1) > T, semana: () => sumarDias(f.semana, 7) > T, mes: () => `${mesSiguiente(f.mes, 1)}-01` > T, anio: () => `${Number(f.anio) + 1}-01-01` > T }[f.modo];
     if ($('#fAnt')) { $('#fAnt').onclick = () => mover(-1); $('#fSig').onclick = () => mover(1); $('#fSig').disabled = !!sigFuera?.(); }
     if ($('#fNs')) $('#fNs').querySelectorAll('button').forEach(b => b.onclick = () => { f.ns = b.dataset.v; aplicar(); });
-    if ($('#fAr')) $('#fAr').onchange = (e) => { f.area = e.target.value; aplicar(); };
+    // Área: casillas para marcar una, varias o todas; se aplica al cerrar la lista
+    if ($('#fAr')) $('#fAr').onclick = (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.colsel').forEach(x => x.remove());
+        const btn = e.currentTarget, pan = document.createElement('div'); pan.className = 'colsel';
+        const marc = new Set(f.area !== '*' ? [f.area] : f.areas.length ? f.areas : areas);
+        const pintarL = () => { pan.querySelector('[data-l]').innerHTML = areas.map(a => `<label class="check"><input type="checkbox" value="${a}" ${marc.has(a) ? 'checked' : ''}> ${esc(nombreArea(a))}</label>`).join('');
+            pan.querySelectorAll('[data-l] input').forEach(i => i.onchange = () => { if (i.checked) marc.add(i.value); else marc.delete(i.value); }); };
+        pan.innerHTML = `<div class="colsel-h"><b>Áreas</b><button class="btn ghost sm" data-x aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>
+            <div class="colsel-p"><button class="btn sm" data-t>Todas</button><button class="btn sm" data-n>Ninguna</button></div><div class="colsel-l" data-l></div>
+            <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn primary sm" data-ok>Aplicar</button></div>`;
+        pintarL();
+        let hecho = false;
+        const cerrar = (aplicarla) => {
+            if (hecho) return; hecho = true; pan.remove(); document.removeEventListener('click', fuera);
+            if (!aplicarla) return;
+            const sel = areas.filter(a => marc.has(a));
+            if (!sel.length || sel.length === areas.length) { f.area = '*'; f.areas = []; }
+            else if (sel.length === 1) { f.area = sel[0]; f.areas = []; }
+            else { f.area = '*'; f.areas = sel; }
+            aplicar();
+        };
+        pan.querySelector('[data-t]').onclick = () => { areas.forEach(a => marc.add(a)); pintarL(); };
+        pan.querySelector('[data-n]').onclick = () => { marc.clear(); pintarL(); };
+        pan.querySelector('[data-x]').onclick = () => cerrar(false);
+        pan.querySelector('[data-ok]').onclick = () => cerrar(true);
+        document.body.appendChild(pan);
+        const r = btn.getBoundingClientRect();
+        if (window.innerWidth > 760) { pan.style.top = (r.bottom + window.scrollY + 6) + 'px'; pan.style.left = Math.max(12, Math.min(r.left, window.innerWidth - 352)) + 'px'; }
+        const fuera = (ev) => { if (!pan.contains(ev.target) && !btn.contains(ev.target)) cerrar(true); };
+        setTimeout(() => document.addEventListener('click', fuera), 0);
+    };
     if ($('#fEm')) $('#fEm').onchange = (e) => { f.emp = e.target.value; aplicar(); };
 }
 
@@ -395,7 +429,7 @@ async function mostrar() {
     limpiarGraficas();
     const ult = Datos.ultimaFecha();
     const f = derivar(S.filtros), r = f._r;
-    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(r.etiqueta)}</b> · comparado con ${esc(r.etiquetaAnt)}${mod.id === 'custom' ? '' : ` · ${esc(f.area === '*' ? 'todas las áreas' : nombreArea(f.area))}`}${empresasVisibles().length > 1 && !['llamadas', 'custom'].includes(mod.id) ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
+    $('#crumb').innerHTML = ANALISIS.has(mod.id) ? `Viendo: <b>${esc(r.etiqueta)}</b> · comparado con ${esc(r.etiquetaAnt)}${mod.id === 'custom' ? '' : ` · ${esc(textoAreas(f).toLowerCase())}`}${empresasVisibles().length > 1 && !['llamadas', 'custom'].includes(mod.id) ? ` · ${esc(f.emp === '*' ? 'todas las empresas' : nombreEmpresa(f.emp))}` : ''} · gráficas por ${f.gran === 'dia' ? 'día' : f.gran}${ult ? ` <span class="muted">(datos hasta el ${esc(fFecha(ult))})</span>` : ''}` : '';
     pintarAyuda(mod);
     el.innerHTML = ANALISIS.has(mod.id) ? cargando() : '<div class="card"><div class="card-b"><div class="skeleton" style="height:300px"></div></div></div>';
     const ctx = { ...S.filtros, vigente: () => t === turno };

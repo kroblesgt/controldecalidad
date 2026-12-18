@@ -294,6 +294,7 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .cfiltros .btn.cf.on { border-color: var(--cobalto); background: #eef3ff; color: var(--cobalto-2, #1f45a3); }
 .cfiltros .check { margin-left: 4px; }
 .cfiltros [hidden] { display: none !important; }
+.fsel { text-align: left; min-width: 170px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font: inherit; }
 .cfil { margin-top: 16px; border-color: #cfd9ee; }
 .cfil .card-b { padding: 12px 16px 14px; }
 .cfil-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-size: calc(15px * var(--tx, 1)); }

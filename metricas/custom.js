@@ -348,7 +348,7 @@ export async function custom(el, ctx) {
         };
         const leerBase = async (b, d0, d1) => {
             const op = { area: CFG.areas.length === 1 ? CFG.areas[0] : '*', emp: b.dims.includes('empresa') && CFG.emps.length === 1 && CFG.emps[0] !== 'oculto' ? CFG.emps[0] : '*',
-                ocultos: CFG.ocultos && verTodo() && POR_ASESOR.has(b.ds) };
+                ocultos: CFG.ocultos && verTodo() && POR_ASESOR.has(b.ds), propias: true };
             const rs = await Datos.filas(b.ds, d0, d1, op), fil = filtroDe(b);
             return rs.filter(r => { r._b = b.id; return fil(r); });
         };
