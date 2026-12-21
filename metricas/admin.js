@@ -364,7 +364,7 @@ export async function fuentes(el) {
                     ${carpeta && permiso === 'granted' && rap ? '<button class="btn" id="fSyncTodo" title="Vuelve a leer y guardar todo el año (si corregiste datos de meses anteriores)"><i class="fas fa-arrows-rotate"></i> Procesar todo el año</button>' : ''}
                     <label class="btn ${carpeta ? 'ghost' : 'primary'}" title="Elegir todos los archivos solo esta vez"><i class="fas fa-upload"></i> Elegir archivos<input type="file" accept=".xlsx" multiple hidden id="fArchivos"></label>
                 </div></div>
-            <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#1d4ed8;font-size:calc(13px * var(--tx, 1));margin-bottom:6px"></div><div class="bar"><span></span></div></div>
+            <div class="card-b" id="fProg" style="display:none"><div class="meta st" style="color:#608abe;font-size:calc(13px * var(--tx, 1));margin-bottom:6px"></div><div class="bar"><span></span></div></div>
             <div class="card-b" style="padding:0">${F.FUENTES.map(f => {
                 const i = info[f.id], a = encontrados?.archivos[f.id];
                 const nuevo = a && (!i?.modificado || a.lastModified > Date.parse(i.modificado) + 1000);
@@ -476,7 +476,7 @@ export async function asesores(el) {
                 <label class="btn sm" title="Lee un Excel con las columnas Empresa y Neotel (o Código / Usuario), como «Datos del personal» del archivo de horarios"><i class="fas fa-file-import"></i> Importar empresas<input type="file" accept=".xlsx,.xls" hidden id="aimp"></label>
                 <button class="btn sm primary" id="aguardar" disabled><i class="fas fa-floppy-disk"></i> Guardar cambios</button>
             </div>
-            <div class="toolbar" id="abulk" style="display:none;background:#f3f6fb;padding:8px 10px;border-radius:8px">
+            <div class="toolbar" id="abulk" style="display:none;background:#f4f7fa;padding:8px 10px;border-radius:8px">
                 <b id="asel"></b><span class="muted">Asignar a los seleccionados:</span>
                 <select class="select sm" id="bArea"><option value="">Área…</option>${AREAS.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('')}</select>
                 <select class="select sm" id="bEmp"><option value="">Empresa…</option>${EMPS.map(e => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select>

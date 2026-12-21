@@ -576,7 +576,7 @@ export function tabla(cont, cols, o = {}) {
     cont.innerHTML = `${(o.buscar || o.exportar || o.extra) ? `<div class="toolbar">
             ${o.buscar ? `<div class="search"><i class="fas fa-magnifying-glass"></i><input class="input sm" placeholder="Buscar…" id="${id}q"></div>` : ''}
             <div class="grow"></div>${o.extra || ''}
-            ${o.exportar && puedeExportar() ? `<button class="btn sm" id="${id}x"><i class="fas fa-file-excel" style="color:#1d7a45"></i> Exportar a Excel</button>` : ''}
+            ${o.exportar && puedeExportar() ? `<button class="btn sm" id="${id}x"><i class="fas fa-file-excel" style="color:#3f805b"></i> Exportar a Excel</button>` : ''}
         </div>` : ''}<div class="tbl-wrap" style="${o.max ? `max-height:${o.max}px` : ''}"><table class="tbl" id="${id}"></table></div>`;
     const tbl = cont.querySelector('#' + id);
     const valorOrden = (c, f) => c.sort ? c.sort(f) : f[c.k];
@@ -693,8 +693,8 @@ export async function exportarExcel(nombre, hojas) {
 // ---------------------------------------------------------------------
 // Gráficas (Chart.js)
 // ---------------------------------------------------------------------
-export const COLOR = { azul: '#2b59c3', azulSuave: 'rgba(43,89,195,.14)', verde: '#12805c', rojo: '#c2412d', naranja: '#d9822b', morado: '#6e4bbd', teal: '#0e8a8a', gris: '#94a3b8', ambar: '#c98a14', azulOsc: '#1a2b4c' };
-export const SERIE = ['#2b59c3', '#0e8a8a', '#d9822b', '#6e4bbd', '#12805c', '#c2417a', '#3a8fc9', '#b08a14', '#5b6b82'];
+export const COLOR = { azul: '#6388b4', azulSuave: 'rgba(99,136,180,.14)', verde: '#37846b', rojo: '#b36f64', naranja: '#be966e', morado: '#867eb3', teal: '#358c8c', gris: '#9ca6b0', ambar: '#bb944b', azulOsc: '#253241' };
+export const SERIE = ['#6388b4', '#358c8c', '#be966e', '#867eb3', '#37846b', '#b47892', '#7598b7', '#aa9143', '#77828f'];
 const graficas = new Set();
 /**
  * Tamaño de letra que elige cada persona (se guarda en este navegador). Agranda textos y números de la app y de las gráficas
@@ -727,11 +727,11 @@ document.documentElement.style.setProperty('--tx', String(escalaTexto));
 if (window.Chart) {
     Chart.defaults.font.family = '"Barlow", "Segoe UI", system-ui, sans-serif';
     fuentesGraficas();
-    Chart.defaults.color = '#4b5a72';
-    Chart.defaults.plugins.tooltip.backgroundColor = '#1a2b4c';
+    Chart.defaults.color = '#667280';
+    Chart.defaults.plugins.tooltip.backgroundColor = '#253241';
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.maintainAspectRatio = false;
-    Chart.defaults.scale.grid.color = '#e9edf3';
+    Chart.defaults.scale.grid.color = '#eaeef2';
     // Las líneas de meta ya dicen su valor en la leyenda: no se repiten en el recuadro al pasar el cursor
     Chart.defaults.plugins.tooltip.filter = (it) => !/^meta/i.test(it.dataset?.label || '');
     // Meta de cada barra: una raya punteada sobre cada barra del indicador (dataset.meta), para que no se confunda con la de otro
@@ -744,7 +744,7 @@ if (window.Chart) {
                 const mt = chart.getDatasetMeta(i); if (mt.type !== 'bar') return;
                 const esc = chart.scales[horiz ? mt.xAxisID : mt.yAxisID]; if (!esc) return;
                 const p = esc.getPixelForValue(d.meta);
-                ctx.save(); ctx.strokeStyle = d.colorMeta || '#1a2b4c'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
+                ctx.save(); ctx.strokeStyle = d.colorMeta || '#253241'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]);
                 for (const el of mt.data) {
                     if (el.skip) continue;
                     const { x, y, width, height } = el.getProps(['x', 'y', 'width', 'height'], true), h = (horiz ? height : width) / 2 + 4;
@@ -798,7 +798,7 @@ if (window.Chart) {
                         const tw = ctx.measureText(txt).width;
                         if ((horiz ? largo < tw + 8 : largo < tam + 6) || (!horiz && grueso && tw > grueso - 4)) return;
                         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                        ctx.fillStyle = claro(Array.isArray(ds.backgroundColor) ? ds.backgroundColor[j] : ds.backgroundColor) ? '#18243a' : '#fff';
+                        ctx.fillStyle = claro(Array.isArray(ds.backgroundColor) ? ds.backgroundColor[j] : ds.backgroundColor) ? '#202832' : '#fff';
                         ctx.fillText(txt, horiz ? (el.x + el.base) / 2 : x, horiz ? y : (el.y + el.base) / 2); return;
                     }
                     if (tipo === 'bar' && ds.etiquetaBase && !horiz) {
@@ -806,7 +806,7 @@ if (window.Chart) {
                         if (el.width && ctx.measureText(txt).width > el.width + 8) return;
                         const alto = Math.abs(el.base - el.y);
                         ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-                        ctx.fillStyle = ds.colorEtiqueta || '#33415a';
+                        ctx.fillStyle = ds.colorEtiqueta || '#3c4651';
                         const yy = alto >= tam + 10 ? el.base - 5 : el.y - 4;
                         ctx.strokeText(txt, x, yy); ctx.fillText(txt, x, yy); return;
                     }
@@ -815,7 +815,7 @@ if (window.Chart) {
                         else { if (el.width && ctx.measureText(txt).width > el.width + 8) return; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 4; }
                     } else if (abajo) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; y += 6; }
                     else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; y -= 6; }
-                    ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#33415a') : '#33415a';
+                    ctx.fillStyle = tipo === 'line' ? (ds.borderColor || '#3c4651') : '#3c4651';
                     if (ds.fondoEtiqueta) {
                         // Recuadro blanco detrás del número: las líneas de meta no lo tapan
                         const tw = ctx.measureText(txt).width, alto = tam + 4, y0 = ctx.textBaseline === 'top' ? y - 2 : y - alto + 1;
@@ -839,7 +839,7 @@ export function lineaMeta(k, area, n, op = {}) {
     const def = METAS.find(x => x.k === k);
     const txt = op.fmt ? op.fmt(m) : def?.tipo === 'pct' ? `${Math.round(m * 1000) / 10}%` : def?.tipo === 'seg' ? fMS(m) : String(m);
     return [{ type: 'line', label: `Meta ${op.nombre || def?.lbl || ''} (${def?.dir < 0 ? '≤ ' : '≥ '}${txt})`, data: Array(n).fill(op.conv ? op.conv(m) : m),
-        borderColor: op.color || 'rgba(18,128,92,.75)', backgroundColor: 'transparent', borderDash: [7, 5], borderWidth: 2, pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0,
+        borderColor: op.color || 'rgba(55,132,107,.75)', backgroundColor: 'transparent', borderDash: [7, 5], borderWidth: 2, pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0,
         fill: false, tension: 0, etiquetas: false, order: 0, ...(op.eje ? { yAxisID: op.eje } : {}) }];
 }
 /** Nombre corto para las gráficas: primer nombre y primer apellido («Christian Vinicio Valdez Ramirez» → «Christian Valdez»,
