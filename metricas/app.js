@@ -14,7 +14,7 @@ import { custom } from './custom.js';
 import { VERSION_DATOS } from './fuentes.js';
 
 const PAGINAS = {
-    resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
+    inicio: P.inicio, resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
     llamadasAgente: P.llamadasAgente, tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle, custom,
     fuentes: A.fuentes, asesores: A.asesores, usuarios: (el) => A.usuarios(el, 'u'), metas: A.metas
 };
@@ -146,7 +146,7 @@ async function cargarSesion(user) {
         S.manifest = m.exists() ? m.data() : { parts: {}, fuentes: {} };
         S.filtros = filtrosIniciales();
         armarEstructura();
-        irA(location.hash.replace(/^#\/?/, '') || 'resumen');
+        irA(location.hash.replace(/^#\/?/, '') || 'inicio');
         escucharCambios();
     } catch (e) {
         console.error(e);
@@ -221,9 +221,11 @@ function armarEstructura() {
         <div class="sb-fondo" id="sbFondo"></div>
         <aside class="sidebar">
             <div class="sb-brand"><span class="mark"><i class="fas fa-chart-column"></i></span><div>Métricas<small>Call Center</small></div></div>
-            ${grupos.map(g => {
+            <nav class="sb-nav sb-top">${MODULOS.filter(m => !m.grupo && puedeVerModulo(m)).map(m => `<a class="sb-link" href="#/${m.id}" data-r="${m.id}"><i class="fas ${m.icon}"></i>${esc(m.nombre)}</a>`).join('')}</nav>
+            ${grupos.filter(Boolean).map(g => {
                 const mods = MODULOS.filter(m => m.grupo === g && puedeVerModulo(m));
-                return mods.length ? `<div class="sb-section">${esc(g)}</div><nav class="sb-nav">${mods.map(m => `<a class="sb-link" href="#/${m.id}" data-r="${m.id}"><i class="fas ${m.icon}"></i>${esc(m.nombre)}</a>`).join('')}</nav>` : '';
+                return mods.length ? `<div class="sb-g" data-g="${esc(g)}"><button class="sb-section sb-gh" type="button" aria-expanded="false"><span>${esc(g)}</span><i class="fas fa-chevron-down"></i></button>
+                    <nav class="sb-nav">${mods.map(m => `<a class="sb-link" href="#/${m.id}" data-r="${m.id}"><i class="fas ${m.icon}"></i>${esc(m.nombre)}</a>`).join('')}</nav></div>` : '';
             }).join('')}
             <div class="sb-foot">
                 <div class="sb-letra"><span>Tamaño de letra</span><div class="seg" id="sbLetra">${ESCALAS.map((e, i) => `<button data-v="${e.v}" class="${e.v === escalaTexto ? 'on' : ''}" title="${e.lbl}" aria-label="${e.lbl}" style="font-size:${13 + i * 3}px">A</button>`).join('')}</div></div>
@@ -241,6 +243,8 @@ function armarEstructura() {
             <main class="content"><div id="ayuda"></div><div id="contenido" class="content-in"></div></main>
         </div></div>`;
     $('#menu').onclick = () => $('#shell').classList.toggle('menu-open');
+    // Grupos del menú: al tocar uno se abre y los demás se cierran
+    document.querySelectorAll('.sb-gh').forEach(b => b.onclick = () => abrirGrupo(b.parentElement.dataset.g, b.getAttribute('aria-expanded') !== 'true'));
     document.querySelectorAll('#sbLetra button').forEach(b => b.onclick = () => {
         aplicarEscala(Number(b.dataset.v));
         document.querySelectorAll('#sbLetra button').forEach(x => x.classList.toggle('on', x === b));
@@ -410,6 +414,11 @@ function pintarFiltros(mod) {
 // Navegación
 // ---------------------------------------------------------------------
 let turno = 0;
+function abrirGrupo(g, abrir = true) {
+    document.querySelectorAll('.sb-g').forEach(x => { const on = abrir && x.dataset.g === g; x.classList.toggle('open', on); x.querySelector('.sb-gh').setAttribute('aria-expanded', on); });
+}
+/** Ir a un módulo con un periodo ya elegido (lo usa Inicio). */
+window.metricasIr = (ruta, fx = {}) => { const f = S.filtros; if (fx.modo) { Object.assign(f, { modo: fx.modo, dia: fx.dia, semana: fx.semana, mes: fx.mes, anio: fx.anio, desde: fx.desde, hasta: fx.hasta }); derivar(f); guardarFiltros(); } location.hash = '#/' + ruta; };
 function irA(ruta) {
     const visibles = MODULOS.filter(puedeVerModulo);
     const mod = visibles.find(m => m.id === ruta) || visibles[0];
@@ -417,6 +426,7 @@ function irA(ruta) {
     if (location.hash !== '#/' + mod.id) history.replaceState(null, '', '#/' + mod.id);
     S.ruta = mod.id;
     document.querySelectorAll('.sb-link').forEach(a => a.classList.toggle('active', a.dataset.r === mod.id));
+    if (mod.grupo) abrirGrupo(mod.grupo); else abrirGrupo(null, false);
     $('#shell')?.classList.remove('menu-open');
     $('#titulo').textContent = mod.nombre;
     document.title = `${mod.nombre} · Métricas`;

@@ -7,7 +7,7 @@ import {
     periodos, clavePeriodo, etiquetaPeriodo, detallePeriodo, periodoAnterior, diasEntre, diaSemana, DIAS_L,
     puede, todasEmpresas, areasVisibles, nombreArea, nombreEmpresa, esAdmin, puedeSincronizar, puedeExportar,
     meta, estado, metaTexto, Agg, agrupar, Datos, kpi, vacio, tabla, exportarExcel, modal,
-    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta, escalaTexto, areasFiltro
+    grafica, COLOR, SERIE, ejePct, db, verNS, selectorColumnas, nombresCortos, LETRA_EJE, lineaMeta, escalaTexto, areasFiltro, MODULOS, puedeVerModulo
 } from './core.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -1124,4 +1124,54 @@ export async function llamadasAgente(el, ctx) {
     const pintar = (cols) => tabla(document.getElementById('tLa'), cols, { filas: ases, orden: { k: 'at', dir: -1 }, buscar: ['nombre'], exportar: 'Llamadas por agente', hoja: 'Llamadas',
         total: { nombre: 'Total', ...A }, alClic: f => ficha(f.a, f.nombre, ctx) });
     pintar(selectorColumnas(document.getElementById('laCols'), 'llamAgente', COLS, PRE, pintar));
+}
+
+
+// ---------------------------------------------------------------------
+// Inicio: cómo vamos y a dónde ir según lo que se quiere saber
+// ---------------------------------------------------------------------
+const PREGUNTAS = [
+    { ir: 'llamadas', g: 'El servicio', icon: 'fa-phone-volume', q: '¿Cómo va el servicio?', d: 'Llamadas entrantes, atendidas, abandono y nivel de servicio por hora y por cola.', hoy: true },
+    { ir: 'resumen', g: 'El servicio', icon: 'fa-chart-pie', q: '¿Cómo vamos en general?', d: 'Un tablero con lo principal de todo: servicio, productividad, calidad y NPS.' },
+    { ir: 'desempeno', g: 'Los asesores', icon: 'fa-user-check', q: '¿Cómo va un asesor?', d: 'Todos sus indicadores juntos. Busca al asesor y da clic en su nombre para ver su ficha.' },
+    { ir: 'adherencia', g: 'Los asesores', icon: 'fa-user-clock', q: '¿Quién llegó tarde o faltó?', d: 'Entradas, salidas, ausencias y tiempo conectado contra el horario asignado.' },
+    { ir: 'calidad', g: 'Los asesores', icon: 'fa-star-half-stroke', q: '¿Qué tal la calidad?', d: 'Notas de Sento por asesor y por semana, con la meta.' },
+    { ir: 'nps', g: 'Los asesores', icon: 'fa-face-smile', q: '¿Qué dicen los clientes en la encuesta?', d: 'NPS y FRC por asesor y por área.' },
+    { ir: 'productividad', g: 'Los asesores', icon: 'fa-stopwatch', q: '¿Cuánto produce cada asesor?', d: 'Llamadas por hora, duración de las llamadas y tiempos de conexión.' },
+    { ir: 'llamadasAgente', g: 'Los asesores', icon: 'fa-headset', q: '¿Cuántas llamadas hace y recibe cada asesor?', d: 'Entrantes, ringing, salientes y salientes por campaña.' },
+    { ir: 'tipificaciones', g: 'Los clientes', icon: 'fa-tags', q: '¿Por qué llaman los clientes?', d: 'Motivos más frecuentes, reclamos y cuánto se tipifica.' },
+    { ir: 'recontactos', g: 'Los clientes', icon: 'fa-rotate-left', q: '¿Quién vuelve a llamar?', d: 'Clientes que llamaron otra vez en los 7 días siguientes (FRC real).' },
+    { ir: 'detalle', g: 'Los clientes', icon: 'fa-magnifying-glass', q: 'Buscar una llamada o un teléfono', d: 'Cada llamada con su asesor, motivo, encuesta y nota.' },
+    { ir: 'custom', g: 'Herramientas', icon: 'fa-table-cells', q: 'Armar mi propio reporte', d: 'Elige datos, filas y valores; cruza bases y guarda tus vistas.' },
+    { ir: 'fuentes', g: 'Herramientas', icon: 'fa-rotate', q: 'Actualizar los datos', d: 'Sincroniza las bases de Excel de la carpeta «Archivos 2026».' }
+];
+export async function inicio(el) {
+    const visible = (id) => { const m = MODULOS.find(x => x.id === id); return m && puedeVerModulo(m); };
+    const ult = Datos.ultimaFecha();
+    const h = new Date().getHours(), saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+    const nombre = (S.perfil?.nombre || '').split(' ')[0];
+    const tarjetas = PREGUNTAS.filter(p => visible(p.ir));
+    el.innerHTML = `
+        <div class="ini-hola"><h2>${saludo}${nombre ? `, ${esc(nombre)}` : ''}</h2>
+            <p class="muted">${ult ? `Datos hasta el <b>${esc(fFecha(ult))}</b>.` : 'Todavía no hay datos sincronizados.'} ¿Qué quieres revisar?</p></div>
+        <div id="iniFoto"></div>
+        ${[...new Set(tarjetas.map(p => p.g))].map(g => `<h3 class="ini-sec">${esc(g)}</h3><div class="ini-grid">${tarjetas.filter(p => p.g === g).map(p => `<a class="ini-card" href="#/${p.ir}" data-ir="${p.ir}" ${p.hoy ? 'data-hoy="1"' : ''}>
+            <span class="ini-ic"><i class="fas ${p.icon}"></i></span><span class="ini-tx"><b>${esc(p.q)}</b><span>${esc(p.d)}</span></span><i class="fas fa-chevron-right ini-ir"></i></a>`).join('')}</div>`).join('')}`;
+    // La tarjeta del servicio abre el último día con datos
+    el.querySelectorAll('.ini-card[data-hoy]').forEach(a => a.onclick = (e) => { if (!ult || !window.metricasIr) return; e.preventDefault(); window.metricasIr(a.dataset.ir, { modo: 'dia', dia: ult }); });
+    // Cómo vamos: último día y semana en curso (si el rol ve el servicio por cola)
+    if (!ult || !visible('llamadas')) return;
+    const d = new Date(ult + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const lunes = d.toISOString().slice(0, 10);
+    const area = S.filtros?.area || '*';
+    const [dia, sem] = await Promise.all([Datos.filas('colas', ult, ult, { area }), Datos.filas('colas', lunes, ult, { area })]);
+    const D = Agg.colas(dia), W = Agg.colas(sem), box = el.querySelector('#iniFoto');
+    if (!box || !D.tot) return;
+    const ar = area === '*' ? null : area;
+    box.innerHTML = `<div class="card"><div class="card-h"><div><h3>Así vamos</h3><div class="sub">${esc(fFecha(ult))} y semana desde el ${esc(fFecha(lunes))} · ${esc(area === '*' ? (S.filtros?.areas?.length > 1 ? 'áreas elegidas' : 'todas las áreas') : nombreArea(area))}</div></div></div>
+        <div class="card-b"><div class="grid k4">
+            ${kpi({ lbl: 'Llamadas del día', icon: 'fa-phone', valor: D.tot, nota: `${fInt(D.at)} atendidas · ${fInt(D.aband)} abandonadas` })}
+            ${kpi({ lbl: '% Atención del día', icon: 'fa-headset', valor: D.atencion, fmt: fPct, est: estado('atencion', D.atencion, ar), metaTxt: metaTexto('atencion', ar, fPct) })}
+            ${kpi({ lbl: '% Servicio (15 s) del día', icon: 'fa-gauge-high', valor: D.servicio, fmt: fPct, est: estado('servicio', D.servicio, ar), metaTxt: metaTexto('servicio', ar, fPct) })}
+            ${kpi({ lbl: '% Servicio (15 s) de la semana', icon: 'fa-calendar-week', valor: W.servicio, fmt: fPct, est: estado('servicio', W.servicio, ar), nota: `${fInt(W.tot)} llamadas en la semana` })}
+        </div></div></div>`;
 }
