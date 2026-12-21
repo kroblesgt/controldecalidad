@@ -427,7 +427,7 @@ export async function custom(el, ctx) {
                 });
                 if (comp) {
                     const [k, t, fmt] = dos[0];
-                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#d0d6dc', borderColor: '#9ca6b0', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
+                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
                         [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: (fmt === fInt && CFG.porcentajes && totalA[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / totalA[k] * 100)}%)`) : datasets[0].fmtEtiqueta, order: 5 });
                 }
                 ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
