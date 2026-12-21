@@ -358,9 +358,9 @@ function pintarFiltros(mod) {
         if (f.modo === 'semana') { const n = semanaIso(f.semana).w, ws = semanasDelAnio(y).filter(w => w.lunes <= T); f.semana = (ws.find(w => w.n === n) || ws[ws.length - 1] || semanasDelAnio(y)[0]).lunes; }
         aplicar();
     };
-    if ($('#fbe1ee')) {
-        const fecha = () => { const d = $('#fbe1ee').value, h = $('#fHa').value; if (!d || !h) return; [f.desde, f.hasta] = d <= h ? [d, h] : [h, d]; aplicar(); };
-        $('#fbe1ee').onchange = fecha; $('#fHa').onchange = fecha;
+    if ($('#fDe')) {
+        const fecha = () => { const d = $('#fDe').value, h = $('#fHa').value; if (!d || !h) return; [f.desde, f.hasta] = d <= h ? [d, h] : [h, d]; aplicar(); };
+        $('#fDe').onchange = fecha; $('#fHa').onchange = fecha;
     }
     // Anterior / siguiente
     const mover = (n) => {

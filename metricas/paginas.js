@@ -65,9 +65,9 @@ const fPctE = (v) => `${(Math.round(v * 1000) / 10).toLocaleString('es-GT', { mi
 function metasServicio(n, ar, eje) {
     const op = (nombre, color) => ({ nombre, color, ...(eje ? { eje } : {}) });
     const s15 = verNS('15') ? meta('servicio', ar) : null, s20 = verNS('20') ? meta('servicio20', ar) : null;
-    const serv = ok(s15) && ok(s20) && s15 === s20 ? lineaMeta('servicio', ar, n, op('de servicio 15 y 20 s', 'rgba(55,132,107,.85)'))
-        : [...(ok(s15) ? lineaMeta('servicio', ar, n, op('de servicio 15 s', 'rgba(55,132,107,.85)')) : []), ...(ok(s20) ? lineaMeta('servicio20', ar, n, op('de servicio 20 s', 'rgba(53,140,140,.85)')) : [])];
-    return eje ? serv : [...lineaMeta('atencion', ar, n, op('de atención', 'rgba(99,136,180,.8)')), ...serv, ...lineaMeta('abandono', ar, n, op('de abandono', 'rgba(179,111,100,.8)'))];
+    const serv = ok(s15) && ok(s20) && s15 === s20 ? lineaMeta('servicio', ar, n, op('de servicio 15 y 20 s', 'rgba(47,125,79,.85)'))
+        : [...(ok(s15) ? lineaMeta('servicio', ar, n, op('de servicio 15 s', 'rgba(47,125,79,.85)')) : []), ...(ok(s20) ? lineaMeta('servicio20', ar, n, op('de servicio 20 s', 'rgba(0,128,198,.85)')) : [])];
+    return eje ? serv : [...lineaMeta('atencion', ar, n, op('de atención', 'rgba(27,63,134,.8)')), ...serv, ...lineaMeta('abandono', ar, n, op('de abandono', 'rgba(179,38,30,.8)'))];
 }
 function graficaServicio(canvas, ks, gran, m, m20, ar) {
     // En pantallas angostas la gráfica se desliza de lado para que cada barra conserve su número
@@ -86,7 +86,7 @@ function graficaServicio(canvas, ks, gran, m, m20, ar) {
             conMeta('atencion', '% Atención', { data: ks.map(k => m.get(k)?.atencion ?? null), backgroundColor: COLOR.azul, borderRadius: 4, fmtEtiqueta: fPctE }),
             ...(verNS('15') ? [conMeta('servicio', '% Servicio 15 s', { data: ks.map(k => m.get(k)?.servicio ?? null), backgroundColor: COLOR.verde, borderRadius: 4, fmtEtiqueta: fPctE })] : []),
             ...(verNS('20') ? [conMeta('servicio20', '% Servicio 20 s', { data: ks.map(k => m20.get(k)?.servicio20 ?? null), backgroundColor: COLOR.teal, borderRadius: 4, fmtEtiqueta: fPctE })] : []),
-            conMeta('abandono', '% Abandono', { data: ks.map(k => m.get(k)?.abandono ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, fmtEtiqueta: fPctE, colorMeta: '#622f28' })
+            conMeta('abandono', '% Abandono', { data: ks.map(k => m.get(k)?.abandono ?? null), backgroundColor: COLOR.rojo, borderRadius: 4, fmtEtiqueta: fPctE, colorMeta: '#8F1F18' })
         ] },
         options: { layout: { padding: { top: 24 } }, interaction: { mode: 'index', intersect: false }, datasets: { bar: { categoryPercentage: .8, barPercentage: .94 } },
             scales: { x: { grid: { display: false }, ticks: { font: { size: 14, weight: '600' } } }, y: ejePct({ max: 1.05, ticks: { callback: v => v <= 1 ? Math.round(v * 100) + '%' : '' } }) },
@@ -166,8 +166,8 @@ export async function resumen(el, ctx) {
         if (vn) ds.push({ label: 'Nota de calidad', data: ks.map(k => mn.get(k)?.nota ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y' });
         if (vs) ds.push({ label: 'NPS', data: ks.map(k => mq.get(k)?.nps ?? null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y' },
             { label: 'FRC', data: ks.map(k => mq.get(k)?.frc ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, borderDash: [5, 4], tension: .3, yAxisID: 'y2' });
-        if (vn) ds.push(...lineaMeta('nota', ctx.area, ks.length, { nombre: 'de nota', color: 'rgba(99,136,180,.7)', eje: 'y' }));
-        if (vs) ds.push(...lineaMeta('nps', ctx.area, ks.length, { nombre: 'de NPS', color: 'rgba(190,150,110,.8)', eje: 'y' }), ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC', color: 'rgba(53,140,140,.8)', eje: 'y2' }));
+        if (vn) ds.push(...lineaMeta('nota', ctx.area, ks.length, { nombre: 'de nota', color: 'rgba(27,63,134,.7)', eje: 'y' }));
+        if (vs) ds.push(...lineaMeta('nps', ctx.area, ks.length, { nombre: 'de NPS', color: 'rgba(217,145,11,.8)', eje: 'y' }), ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC', color: 'rgba(0,128,198,.8)', eje: 'y2' }));
         grafica(document.getElementById('gCal'), {
             type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, g2)), datasets: ds },
             options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { suggestedMin: 40, suggestedMax: 100 }, y2: { position: 'right', ...ejePct({ min: 0.4 }), grid: { drawOnChartArea: false }, display: vs } },
@@ -251,12 +251,12 @@ export async function llamadas(el, ctx) {
     grafica(document.getElementById('gHora'), {
         type: 'bar',
         data: { labels: hG.map(h => `${h}:00`), datasets: [
-            { label: 'Llamadas por día', data: hG.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(99,136,180,.2)', hoverBackgroundColor: 'rgba(99,136,180,.32)',
-                borderColor: 'rgba(99,136,180,.55)', borderWidth: { top: 2, left: 0, right: 0, bottom: 0 }, borderRadius: 4, order: 2, etiquetaBase: true, colorEtiqueta: '#456284',
+            { label: 'Llamadas por día', data: hG.map(h => mh.get(h).tot / nDias), backgroundColor: 'rgba(27,63,134,.2)', hoverBackgroundColor: 'rgba(27,63,134,.32)',
+                borderColor: 'rgba(27,63,134,.55)', borderWidth: { top: 2, left: 0, right: 0, bottom: 0 }, borderRadius: 4, order: 2, etiquetaBase: true, colorEtiqueta: '#12285A',
                 fmtEtiqueta: v => Math.round(v).toLocaleString('es-GT') },
             ...(ver15 ? [linea('% Servicio (15 s)', COLOR.verde, hG.map(h => conPct(h, mh.get(h).servicio)))] : []),
             ...(hay20 ? [linea('% Servicio (20 s)', ver15 ? COLOR.morado : COLOR.teal, hG.map(h => conPct(h, mh20.get(h)?.servicio20 ?? null)))] : []),
-            ...metasServicio(hG.length, ar, 'y2').map(d => ver15 && hay20 && /20 s/.test(d.label) && !/15/.test(d.label) ? { ...d, borderColor: 'rgba(134,126,179,.8)' } : d)
+            ...metasServicio(hG.length, ar, 'y2').map(d => ver15 && hay20 && /20 s/.test(d.label) && !/15/.test(d.label) ? { ...d, borderColor: 'rgba(110,75,189,.8)' } : d)
         ] },
         options: { interaction: { mode: 'index', intersect: false }, layout: { padding: { top: 30 * escalaTexto } },
             scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: false, callback(v, i) { return this.chart.width < 520 ? String(hG[i]) : `${hG[i]}:00`; } } }, y: { beginAtZero: true, grace: '8%', title: { display: true, text: 'Llamadas por día', font: { size: 12, weight: '600' } } },
@@ -336,7 +336,7 @@ export async function productividad(el, ctx) {
         ${card('Detalle por asesor', 'Haz clic en un asesor para ver su ficha de desempeño', '<div id="tAse"></div>', '<button class="btn sm" id="pCols"></button>')}`;
     const orden = [...filas].filter(f => f.llamE + f.llamS > 0).sort((a, b) => b.llam - a.llam).slice(0, 40);
     grafica(document.getElementById('gAse'), {
-        type: 'bar', data: { labels: nombresCortos(orden.map(f => f.nombre)), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#abc8e5' }] },
+        type: 'bar', data: { labels: nombresCortos(orden.map(f => f.nombre)), datasets: [{ label: 'Entrantes', data: orden.map(f => f.llamE), backgroundColor: COLOR.azul }, { label: 'Salientes', data: orden.map(f => f.llamS), backgroundColor: '#7CC3EE' }] },
         options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, font: LETRA_EJE } } },
             plugins: { tooltip: { callbacks: { title: it => orden[it[0].dataIndex].nombre } } } }
     });
@@ -345,15 +345,15 @@ export async function productividad(el, ctx) {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
             { label: 'Llamadas por hora', data: ks.map(k => m.get(k)?.lph ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3, yAxisID: 'y' },
             { label: 'TMO (min)', data: ks.map(k => ok(m.get(k)?.tmo) ? m.get(k).tmo / 60 : null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y2' },
-            ...lineaMeta('lph', ar, ks.length, { nombre: 'de llamadas por hora', color: 'rgba(99,136,180,.75)', eje: 'y', fmt: v => fDec(v, 1) }),
-            ...lineaMeta('tmo', ar, ks.length, { nombre: 'de TMO', color: 'rgba(190,150,110,.85)', eje: 'y2', conv: v => v / 60 })
+            ...lineaMeta('lph', ar, ks.length, { nombre: 'de llamadas por hora', color: 'rgba(27,63,134,.75)', eje: 'y', fmt: v => fDec(v, 1) }),
+            ...lineaMeta('tmo', ar, ks.length, { nombre: 'de TMO', color: 'rgba(217,145,11,.85)', eje: 'y2', conv: v => v / 60 })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: 'Llamadas por hora' } }, y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'TMO (min)' } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y2' ? `TMO: ${fMS(c.parsed.y * 60)}` : `Llamadas por hora: ${fDec(c.parsed.y, 2)}` } } } }
     });
     // Distribución del tiempo de login
-    const SEG = [['pConv', 'Conversación', COLOR.azul], ['pOcio', 'Ocio', '#a2abb5'], ['pAdmin', 'Administrativo', COLOR.morado], ['pAlm', 'Almuerzo', '#cdb680'],
-        ['pBano', 'Baño', COLOR.teal], ['pDesc', 'Descanso', '#96b2cf'], ['pCoach', 'Coaching', COLOR.verde], ['pRrss', 'Redes sociales', '#b47892'], ['pCrm', 'CRM y marcado', COLOR.naranja], ['pTest', 'Testear', '#77828f']];
+    const SEG = [['pConv', 'Conversación', COLOR.azul], ['pOcio', 'Ocio', '#9aa8bd'], ['pAdmin', 'Administrativo', COLOR.morado], ['pAlm', 'Almuerzo', '#F2B93B'],
+        ['pBano', 'Baño', COLOR.teal], ['pDesc', 'Descanso', '#7CC3EE'], ['pCoach', 'Coaching', COLOR.verde], ['pRrss', 'Redes sociales', '#c2417a'], ['pCrm', 'CRM y marcado', COLOR.naranja], ['pTest', 'Testear', '#5b6b82']];
     const dist = [...filas].filter(f => f.login > 0).sort((a, b) => b.login - a.login).slice(0, 25);
     grafica(document.getElementById('gDist'), {
         type: 'bar', data: { labels: nombresCortos(dist.map(f => f.nombre)), datasets: SEG.map(([k, l, c]) => ({ label: l, data: dist.map(f => f[k] || 0), backgroundColor: c, fmtEtiqueta: v => Math.round(v * 100) + '%' })) },
@@ -446,9 +446,9 @@ export async function calidad(el, ctx) {
     const verdesP = ks.map(k => filas.filter(f => ok(f['p_' + k]) && estado('nota', f['p_' + k], f.area) === 'ok').length);
     grafica(document.getElementById('gNota'), {
         type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
-            { label: 'Asesores en verde', data: verdesP, backgroundColor: 'rgba(66,160,100,.35)', borderColor: COLOR.verde, borderWidth: 1, yAxisID: 'y2', order: 2 },
+            { label: 'Asesores en verde', data: verdesP, backgroundColor: 'rgba(47,125,79,.35)', borderColor: COLOR.verde, borderWidth: 1, yAxisID: 'y2', order: 2 },
             { type: 'line', label: 'Nota promedio', data: ks.map(k => mp.get(k)?.nota ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y', order: 1 },
-            { type: 'line', label: 'Meta', data: ks.map(() => meta('nota', ar)), borderColor: 'rgba(66,160,100,.5)', borderDash: [3, 4], pointRadius: 0, yAxisID: 'y', order: 0 }
+            { type: 'line', label: 'Meta', data: ks.map(() => meta('nota', ar)), borderColor: 'rgba(47,125,79,.5)', borderDash: [3, 4], pointRadius: 0, yAxisID: 'y', order: 0 }
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: false, suggestedMin: 85, max: 100, title: { display: true, text: 'Nota' } }, y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { precision: 0 }, title: { display: true, text: 'Asesores' } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label}: ${c.parsed.y}` : `${c.dataset.label}: ${fNota(c.parsed.y)}` } } } }
@@ -500,17 +500,17 @@ export async function nps(el, ctx) {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
             { label: 'NPS', data: ks.map(k => m.get(k)?.nps ?? null), borderColor: COLOR.naranja, backgroundColor: COLOR.naranja, tension: .3, yAxisID: 'y' },
             { label: 'FRC', data: ks.map(k => m.get(k)?.frc ?? null), borderColor: COLOR.teal, backgroundColor: COLOR.teal, tension: .3, yAxisID: 'y2' },
-            ...lineaMeta('nps', ar, ks.length, { nombre: 'de NPS', color: 'rgba(190,150,110,.8)', eje: 'y' }),
-            ...lineaMeta('frc', ar, ks.length, { nombre: 'de FRC', color: 'rgba(53,140,140,.8)', eje: 'y2' })
+            ...lineaMeta('nps', ar, ks.length, { nombre: 'de NPS', color: 'rgba(217,145,11,.8)', eje: 'y' }),
+            ...lineaMeta('frc', ar, ks.length, { nombre: 'de FRC', color: 'rgba(0,128,198,.8)', eje: 'y2' })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: { suggestedMin: 30, suggestedMax: 90, title: { display: true, text: 'NPS' } }, y2: { position: 'right', ...ejePct({ min: 0.4 }), grid: { drawOnChartArea: false } } },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => c.dataset.label === 'FRC' ? `FRC: ${fPct(c.parsed.y)}` : `NPS: ${fNps(c.parsed.y)}` } } } }
     });
     grafica(document.getElementById('gMix'), {
         type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, gran)), datasets: [
-            { label: 'Promotores', data: ks.map(k => m.get(k)?.pProm ?? null), backgroundColor: '#37846b' },
-            { label: 'Neutros', data: ks.map(k => m.get(k)?.pNeu ?? null), backgroundColor: '#cdb680' },
-            { label: 'Detractores', data: ks.map(k => m.get(k)?.pDet ?? null), backgroundColor: '#b36f64' }
+            { label: 'Promotores', data: ks.map(k => m.get(k)?.pProm ?? null), backgroundColor: '#2F7D4F' },
+            { label: 'Neutros', data: ks.map(k => m.get(k)?.pNeu ?? null), backgroundColor: '#F2B93B' },
+            { label: 'Detractores', data: ks.map(k => m.get(k)?.pDet ?? null), backgroundColor: '#B3261E' }
         ] },
         options: { datasets: { bar: { maxBarThickness: 90 } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ...ejePct() } }, plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fPct(c.parsed.y)}` } } } }
     });
@@ -629,7 +629,7 @@ export async function ficha(a, nombre, ctx) {
     const tiles = IND.map(i => {
         const val = yo[i.k], est = i.k === 'llam' ? null : ev.est[i.k];
         const sub = i.k === 'nota' ? `${fInt(yo.nEval)} evaluadas` : i.k === 'nps' ? `${fInt(yo.resp)} respuestas` : '';
-        return `<div class="it" style="border-left:3px solid ${est === 'ok' ? '#398455' : est === 'warn' ? '#c5a877' : est === 'bad' ? '#b66161' : '#e4e9ed'}">
+        return `<div class="it" style="border-left:3px solid ${est === 'ok' ? '#2F7D4F' : est === 'warn' ? '#D9910B' : est === 'bad' ? '#B3261E' : '#e3e8ef'}">
             <div class="l">${esc(i.lbl)}</div><div class="v">${esc(i.fmt(val))}</div>
             <div class="s">${ok(promArea[i.k]) ? `Área: ${esc(i.fmt(promArea[i.k]))}` : ''}${i.meta && ok(meta(i.meta, area)) ? ` · Meta ${i.menor ? '≤' : '≥'} ${esc(i.k === 'nota' ? String(meta('nota', area)) : i.fmt(meta(i.meta, area)))}` : ''}${sub ? ` · ${esc(sub)}` : ''}</div></div>`;
     }).join('');
@@ -649,15 +649,15 @@ export async function ficha(a, nombre, ctx) {
     body.innerHTML = `
         <div class="prof" style="margin-bottom:16px"><div class="avatar">${esc(iniciales(yo.nombre))}</div>
             <div><h2>${esc(yo.nombre)}</h2><div class="muted">${esc(nombreArea(area))}${yo.emp ? ' · ' + esc(nombreEmpresa(yo.emp)) : ''}${ok(ev.cumpl) ? ` · ${chipEst(ev.cumpl >= .8 ? 'ok' : ev.cumpl >= .6 ? 'warn' : 'bad', `Cumplimiento ${fPct(ev.cumpl, 0)}`)}` : ''}</div></div>
-            ${puedeExportar() ? '<button class="btn sm" id="fxExp" style="margin-left:auto"><i class="fas fa-file-excel" style="color:#3f805b"></i> Exportar ficha</button>' : ''}</div>
+            ${puedeExportar() ? '<button class="btn sm" id="fxExp" style="margin-left:auto"><i class="fas fa-file-excel" style="color:#1d7a45"></i> Exportar ficha</button>' : ''}</div>
         <div class="kv" style="margin-bottom:18px">${tiles}</div>
         <div id="fxHor"></div>
         <div class="tabs"><button class="on" data-t="t1">Tendencia</button><button data-t="t2">${gran === 'mes' ? 'Mes a mes' : 'Semana a semana'}</button><button data-t="t3">Fortalezas y oportunidades</button></div>
         <div data-p="t1"><div class="toolbar"><select class="select sm" id="fxInd">${IND.filter(i => i.k !== 'llam').map(i => `<option value="${i.k}">${esc(i.lbl)}</option>`).join('')}</select><span class="muted">Comparado con el promedio del área</span></div>${canvas('fxG')}</div>
         <div data-p="t2" class="hidden"><div id="fxT"></div></div>
         <div data-p="t3" class="hidden"><div class="grid c2">
-            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-circle-check" style="color:#398455"></i> En meta</h3>${fuertes.length ? `<ul style="margin:0;padding-left:18px">${fuertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Ningún indicador en meta en este periodo.</span>'}</div></div>
-            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-arrow-trend-up" style="color:#b66161"></i> Por mejorar</h3>${mejorar.length ? `<ul style="margin:0;padding-left:18px">${mejorar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Todos los indicadores evaluados están en meta.</span>'}</div></div>
+            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-circle-check" style="color:#2F7D4F"></i> En meta</h3>${fuertes.length ? `<ul style="margin:0;padding-left:18px">${fuertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Ningún indicador en meta en este periodo.</span>'}</div></div>
+            <div class="card"><div class="card-b"><h3 style="margin:0 0 10px;font-size:calc(14px * var(--tx, 1))"><i class="fas fa-arrow-trend-up" style="color:#B3261E"></i> Por mejorar</h3>${mejorar.length ? `<ul style="margin:0;padding-left:18px">${mejorar.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="muted">Todos los indicadores evaluados están en meta.</span>'}</div></div>
         </div><p class="muted" style="font-size:calc(12px * var(--tx, 1));margin-top:12px">Se evalúan solo los indicadores que tienen meta. El NPS y el FRC requieren al menos ${meta('minEncuestas')} respuestas.</p></div>`;
     // Horario asignado (versión vigente al final del periodo)
     horariosAsignados().then(snaps => {
@@ -675,7 +675,7 @@ export async function ficha(a, nombre, ctx) {
             type: 'line', data: { labels: ks.map(x => etiquetaPeriodo(x, gran)), datasets: [
                 { label: yo.nombre, data: ks.map(x => conv(s.mio.get(x)?.[s.campo])), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3 },
                 { label: 'Promedio del área', data: ks.map(x => conv(s.area.get(x)?.[s.campo])), borderColor: COLOR.gris, backgroundColor: COLOR.gris, borderDash: [5, 4], tension: .3 },
-                ...(i.meta && ok(meta(i.meta, area)) ? [{ label: 'Meta', data: ks.map(() => conv(meta(i.meta, area))), borderColor: 'rgba(66,160,100,.55)', borderDash: [2, 4], pointRadius: 0 }] : [])
+                ...(i.meta && ok(meta(i.meta, area)) ? [{ label: 'Meta', data: ks.map(() => conv(meta(i.meta, area))), borderColor: 'rgba(47,125,79,.55)', borderDash: [2, 4], pointRadius: 0 }] : [])
             ] },
             options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: pct ? ejePct({ min: undefined, suggestedMin: 0 }) : { title: { display: k === 'tmo', text: 'minutos' } } },
                 plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], gran), label: c => `${c.dataset.label}: ${k === 'tmo' ? fMS(c.parsed.y * 60) : i.fmt(c.parsed.y)}` } } } }
@@ -770,7 +770,7 @@ export async function tipificaciones(el, ctx) {
             type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
                 { type: 'bar', label: 'Reclamos', data: serie.map(x => x.recl), backgroundColor: COLOR.rojo, yAxisID: 'y2', order: 2 },
                 { type: 'line', label: '% Tipificadas', data: serie.map(x => x.p), borderColor: COLOR.azul, backgroundColor: COLOR.azul, tension: .3, yAxisID: 'y', order: 1 },
-                ...lineaMeta('tipificacion', ctx.area, ks.length, { nombre: 'de tipificadas', color: 'rgba(99,136,180,.75)', eje: 'y' })
+                ...lineaMeta('tipificacion', ctx.area, ks.length, { nombre: 'de tipificadas', color: 'rgba(27,63,134,.75)', eje: 'y' })
             ] },
             options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct(), y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } },
                 plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: c => c.dataset.yAxisID === 'y' ? `% Tipificadas: ${fPct(c.parsed.y)}` : `Reclamos: ${fInt(c.parsed.y)}` } } } }
@@ -834,8 +834,8 @@ export async function recontactos(el, ctx) {
         type: 'line', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
             { label: 'FRC real', data: ks.map(k => m.get(k)?.frcReal ?? null), borderColor: COLOR.azul, backgroundColor: COLOR.azulSuave, fill: true, tension: .3 },
             { label: 'FRC encuesta', data: ks.map(k => me.get(k)?.frc ?? null), borderColor: COLOR.verde, backgroundColor: COLOR.verde, tension: .3 },
-            ...lineaMeta('frcReal', ctx.area, ks.length, { nombre: 'de FRC real', color: 'rgba(99,136,180,.75)' }),
-            ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC encuesta', color: 'rgba(55,132,107,.8)' })
+            ...lineaMeta('frcReal', ctx.area, ks.length, { nombre: 'de FRC real', color: 'rgba(27,63,134,.75)' }),
+            ...lineaMeta('frc', ctx.area, ks.length, { nombre: 'de FRC encuesta', color: 'rgba(47,125,79,.8)' })
         ] },
         options: { spanGaps: true, interaction: { mode: 'index', intersect: false }, scales: { y: ejePct({ min: .4 }) },
             plugins: { tooltip: { callbacks: { title: it => detallePeriodo(ks[it[0].dataIndex], ctx.gran), label: tipLabel(v => fPct(v)) } } } }
@@ -930,7 +930,7 @@ export async function adherencia(el, ctx) {
         const celda = (r) => {
             if (!r) return '<td class="hm na"></td>';
             if (!r.prog) return `<td class="hm na" title="Sin horario${r.login ? ' · conectado ' + hms(r.login) : ''}">${r.login ? '•' : ''}</td>`;
-            if (r.aus) return '<td class="hm na" title="Programado sin conexión" style="background:#d0d6dc">A</td>';
+            if (r.aus) return '<td class="hm na" title="Programado sin conexión" style="background:#cbd5e1">A</td>';
             const t = r.tarde, est = t <= tol ? 'ok' : t <= 15 ? 'warn' : 'bad';
             return `<td class="hm ${est}" title="Programado ${hm(r.entP)}–${hm(r.salP)} · Real ${hm(r.ent)}–${hm(r.sal)}">${t > tol ? t : ''}</td>`;
         };
@@ -1051,7 +1051,7 @@ function fichaLlamada(f, rows) {
             ${it('Volvió a llamar en 7 días', f.rec === 1 ? 'Sí' : f.rec === 0 ? 'No' : 'Aún no se sabe')}</div>
             ${hist.length > 1 ? `<h4 style="margin:18px 0 8px">Llamadas de este número en el periodo (${hist.length})</h4>
             <div class="tbl-wrap" style="max-height:40vh"><table class="tbl"><thead><tr><th>Fecha</th><th>Asesor</th><th>Estado</th><th>Motivo</th><th class="c">NPS</th><th class="c">Nota</th></tr></thead><tbody>
-            ${hist.map(r => `<tr style="${r.id === f.id ? 'background:#f0f6fd' : ''}"><td>${fCorta(r.fecha)} ${hms(r.t)}</td><td>${esc(r.nombre || '—')}</td><td>${esc(SUB_TXT[r.sub] || '')}</td><td style="white-space:normal">${esc(r.mot >= 0 ? motivoDe(r.mot).split(' › ').slice(-1)[0] : '—')}</td><td class="c">${r.p1 || '—'}</td><td class="c">${r.nota >= 0 ? r.nota : '—'}</td></tr>`).join('')}
+            ${hist.map(r => `<tr style="${r.id === f.id ? 'background:#eef4ff' : ''}"><td>${fCorta(r.fecha)} ${hms(r.t)}</td><td>${esc(r.nombre || '—')}</td><td>${esc(SUB_TXT[r.sub] || '')}</td><td style="white-space:normal">${esc(r.mot >= 0 ? motivoDe(r.mot).split(' › ').slice(-1)[0] : '—')}</td><td class="c">${r.p1 || '—'}</td><td class="c">${r.nota >= 0 ? r.nota : '—'}</td></tr>`).join('')}
             </tbody></table></div>` : ''}`
     });
 }
@@ -1089,8 +1089,8 @@ export async function llamadasAgente(el, ctx) {
             interaction: { mode: 'index', intersect: false }, plugins: { tooltip: { callbacks: { title: it => lista[it[0].dataIndex].nombre } } } }
     });
     barras('gLaE', top('at'), [['at', 'Atendidas', COLOR.azul], ['perd', 'Ringing', COLOR.rojo]]);
-    barras('gLaS', top('salT'), A.salRT ? [['salDC', 'Conectadas Distelsa', COLOR.verde], ['salRC', 'Conectadas RRSS', COLOR.morado || '#948dbc'], ['salNC', 'No conectadas', '#a2abb5']]
-        : [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#a2abb5']]);
+    barras('gLaS', top('salT'), A.salRT ? [['salDC', 'Conectadas Distelsa', COLOR.verde], ['salRC', 'Conectadas RRSS', COLOR.morado || '#6E4BBD'], ['salNC', 'No conectadas', '#9aa8bd']]
+        : [['salC', 'Conectadas', COLOR.verde], ['salNC', 'No conectadas', '#9aa8bd']]);
     const ks = periodos(ctx.desde, ctx.hasta, ctx.gran), m = porPeriodo(rows, ctx.gran, Agg.llam);
     grafica(document.getElementById('gLaR'), {
         type: 'bar', data: { labels: ks.map(k => etiquetaPeriodo(k, ctx.gran)), datasets: [
