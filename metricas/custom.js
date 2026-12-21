@@ -45,10 +45,10 @@ const aggDet = (rows) => {
 const T = ['fecha', 'semana', 'mes', 'diaSem'];
 const FUENTES = [
     { id: 'colas', corto: 'Colas', lbl: 'Llamadas por cola y hora', ds: 'colas', agg: Agg.colas, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'hora', 'area'], medidas: [
-        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['aband', 'Abandonadas', fInt], ['atencion', '% Atención', fPct], ['servicio', '% Servicio 15 s', fPct],
+        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['ns', 'Atendidas en 15 s', fInt], ['aband', 'Abandonadas', fInt], ['atencion', '% Atención', fPct], ['servicio', '% Servicio 15 s', fPct],
         ['abandono', '% Abandono', fPct], ['asa', 'Espera promedio', fMS], ['convProm', 'Conversación promedio', fMS]] },
     { id: 'c20', corto: 'Servicio 20 s', lbl: 'Servicio a 20 s por cola', ds: 'c20', agg: Agg.c20, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'area'], medidas: [
-        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['servicio20', '% Servicio 20 s', fPct]] },
+        ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['ns', 'Atendidas en 20 s', fInt], ['servicio20', '% Servicio 20 s', fPct]] },
     { id: 'prod', corto: 'Productividad', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['llam', 'Llamadas entrantes', fInt], ['llamS', 'Llamadas salientes', fInt], ['lph', 'Llamadas por hora', v => fDec(v, 2)], ['tmo', 'TMO', fMS], ['login', 'Horas de login', fHM],
         ['loginDia', 'Login por día', fHM], ['pOcio', '% Ocio', fPct], ['pAdmin', '% Administrativo', fPct], ['pBano', '% Baño', fPct], ['pCoach', '% Coaching', fPct],
@@ -427,7 +427,7 @@ export async function custom(el, ctx) {
                 });
                 if (comp) {
                     const [k, t, fmt] = dos[0];
-                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
+                    datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#d0d6dc', borderColor: '#9ca6b0', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
                         [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: (fmt === fInt && CFG.porcentajes && totalA[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / totalA[k] * 100)}%)`) : datasets[0].fmtEtiqueta, order: 5 });
                 }
                 ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
