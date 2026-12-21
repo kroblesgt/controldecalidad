@@ -391,3 +391,26 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 /* Editor de roles: módulos agrupados como en el menú */
 .perm-g { font-size: calc(12px * var(--tx, 1)); font-weight: 700; color: var(--ink-3); margin: 10px 0 4px; }
 .perm-g:first-of-type { margin-top: 2px; }
+
+/* Menú agrupado por tarea: grupos plegables */
+.sb-top { margin-top: 10px; }
+.sb-g .sb-gh { display: flex; width: 100%; align-items: center; justify-content: space-between; background: none; border: 0; cursor: pointer; text-align: left; font: inherit; font-size: calc(13px * var(--tx, 1)); color: #a9b8d3; font-weight: 600; padding: 12px 22px 8px; }
+.sb-g .sb-gh:hover { color: #fff; }
+.sb-g .sb-gh i { font-size: calc(11px * var(--tx, 1)); transition: transform .15s; }
+.sb-g.open .sb-gh i { transform: rotate(180deg); }
+.sb-g > .sb-nav { display: none; }
+.sb-g.open > .sb-nav { display: flex; }
+.sb-gh:focus-visible { outline: 2px solid #8fb0ff; outline-offset: -2px; border-radius: 6px; }
+/* Inicio */
+.ini-hola h2 { margin: 0 0 4px; font-size: calc(26px * var(--tx, 1)); }
+.ini-hola p { margin: 0 0 18px; font-size: calc(15px * var(--tx, 1)); }
+#iniFoto .card { margin-bottom: 18px; }
+.ini-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.ini-card { display: flex; align-items: center; gap: 14px; padding: 16px; background: #fff; border: 1px solid var(--rule); border-radius: var(--r-md, 10px); text-decoration: none; color: inherit; transition: border-color .15s, box-shadow .15s; }
+.ini-card:hover, .ini-card:focus-visible { border-color: var(--cobalto); box-shadow: 0 2px 10px rgba(30, 64, 175, .08); outline: none; }
+.ini-ic { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; background: #eef3ff; color: var(--cobalto); font-size: calc(17px * var(--tx, 1)); }
+.ini-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ini-tx b { font-size: calc(15.5px * var(--tx, 1)); }
+.ini-tx span { color: var(--muted, #5b6b85); font-size: calc(13px * var(--tx, 1)); line-height: 1.4; }
+.ini-ir { margin-left: auto; color: #9aa8bd; }
+.ini-sec { margin: 22px 0 10px; font-size: calc(15px * var(--tx, 1)); color: var(--pizarra, #1b2a44); }
