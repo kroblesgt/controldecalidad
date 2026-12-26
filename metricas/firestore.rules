@@ -100,6 +100,11 @@ service cloud.firestore {
     }
 
     // Datos por cola: no son de personas, pero suman a todas las empresas.
+    // Plan de vacaciones: lo ve quien tiene el permiso «vacaciones»; solo el administrador lo carga o lo cambia
+    match /vacaciones/{id} {
+      allow read: if puede('vacaciones');
+      allow write: if esAdmin();
+    }
     match /colas/{id} {
       allow read: if puede('metricas') && todasEmpresas() && areaOk(resource.data.area);
       allow write: if sincroniza();

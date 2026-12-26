@@ -217,6 +217,7 @@ export const MODULOS = [
     { id: 'nps', nombre: 'NPS y FRC', icon: 'fa-face-smile', grupo: 'Asesores', permiso: 'nps' },
     { id: 'llamadasAgente', nombre: 'Llamadas por agente', icon: 'fa-headset', grupo: 'Asesores', permiso: 'llamAgente' },
     { id: 'adherencia', nombre: 'Adherencia al horario', icon: 'fa-user-clock', grupo: 'Asesores', permiso: 'adherencia' },
+    { id: 'vacaciones', nombre: 'Vacaciones', icon: 'fa-umbrella-beach', grupo: 'Asesores', permiso: 'vacaciones' },
     { id: 'tipificaciones', nombre: 'Tipificaciones y reclamos', icon: 'fa-tags', grupo: 'Clientes y llamadas', permiso: 'tipif' },
     { id: 'recontactos', nombre: 'Recontactos (FRC real)', icon: 'fa-rotate-left', grupo: 'Clientes y llamadas', permiso: 'recontactos' },
     { id: 'detalle', nombre: 'Detalle por llamada', icon: 'fa-magnifying-glass', grupo: 'Clientes y llamadas', permiso: 'detalle' },
@@ -236,6 +237,7 @@ export const PERMISOS = [
     { id: 'nps', grupo: 'Asesores', nombre: 'NPS y FRC' },
     { id: 'llamAgente', grupo: 'Asesores', nombre: 'Llamadas por agente', hint: 'Entrantes, ringing, dialing y salientes por asesor.' },
     { id: 'adherencia', grupo: 'Asesores', nombre: 'Adherencia al horario' },
+    { id: 'vacaciones', grupo: 'Asesores', nombre: 'Vacaciones', hint: 'Plan anual de vacaciones con el porqué de cada semana. Solo el administrador carga el plan y mueve fechas.' },
     { id: 'tipif', grupo: 'Clientes y llamadas', nombre: 'Tipificaciones y reclamos', hint: 'Por asesor según su empresa; los motivos por cola solo para roles que ven todas las empresas.' },
     { id: 'recontactos', grupo: 'Clientes y llamadas', nombre: 'Recontactos (FRC real)' },
     { id: 'detalle', grupo: 'Clientes y llamadas', nombre: 'Detalle por llamada', hint: 'Incluye teléfonos de clientes. Solo para roles que ven todas las empresas.' },
@@ -246,7 +248,7 @@ export const PERMISOS = [
     { id: 'metas', grupo: 'Administración', nombre: 'Metas', hint: 'Cambiar las metas de los indicadores.' }
 ];
 export const ROLES_BASE = {
-    gerencia: { nombre: 'Gerencia', modulos: ['resumen', 'metricas', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'detalle', 'custom'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
+    gerencia: { nombre: 'Gerencia', modulos: ['resumen', 'metricas', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'vacaciones', 'detalle', 'custom'], areas: ['*'], empresas: ['*'], exportar: true, sincronizar: false },
     team_leader: { nombre: 'Team Leader', modulos: ['resumen', 'metricas', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'detalle', 'custom'], areas: [], empresas: ['*'], exportar: true, sincronizar: false },
     pronto: { nombre: 'Pronto BPO', modulos: ['resumen', 'productividad', 'notas', 'nps', 'desempeno', 'llamAgente', 'tipif', 'recontactos', 'adherencia', 'custom'], areas: ['*'], empresas: ['pronto'], exportar: true, sincronizar: false }
 };

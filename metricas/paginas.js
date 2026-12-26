@@ -1140,6 +1140,7 @@ const PREGUNTAS = [
     { ir: 'resumen', g: 'El servicio', icon: 'fa-chart-pie', q: '¿Cómo vamos en general?', d: 'Un tablero con lo principal de todo: servicio, productividad, calidad y NPS.' },
     { ir: 'desempeno', g: 'Los asesores', icon: 'fa-user-check', q: '¿Cómo va un asesor?', d: 'Todos sus indicadores juntos. Busca al asesor y da clic en su nombre para ver su ficha.' },
     { ir: 'adherencia', g: 'Los asesores', icon: 'fa-user-clock', q: '¿Quién llegó tarde o faltó?', d: 'Entradas, salidas, ausencias y tiempo conectado contra el horario asignado.' },
+    { ir: 'vacaciones', g: 'Los asesores', icon: 'fa-umbrella-beach', q: '¿Quién sale de vacaciones y por qué esa semana?', d: 'Plan del año con el calendario, el servicio proyectado y el porqué de cada fecha.' },
     { ir: 'calidad', g: 'Los asesores', icon: 'fa-star-half-stroke', q: '¿Qué tal la calidad?', d: 'Notas de Sento por asesor y por semana, con la meta.' },
     { ir: 'nps', g: 'Los asesores', icon: 'fa-face-smile', q: '¿Qué dicen los clientes en la encuesta?', d: 'NPS y FRC por asesor y por área.' },
     { ir: 'productividad', g: 'Los asesores', icon: 'fa-stopwatch', q: '¿Cuánto produce cada asesor?', d: 'Llamadas por hora, duración de las llamadas y tiempos de conexión.' },
