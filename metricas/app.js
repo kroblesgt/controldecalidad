@@ -11,11 +11,12 @@ import {
 import * as P from './paginas.js';
 import * as A from './admin.js';
 import { custom } from './custom.js';
+import { vacaciones } from './vacaciones.js';
 import { VERSION_DATOS } from './fuentes.js';
 
 const PAGINAS = {
     inicio: P.inicio, resumen: P.resumen, llamadas: P.llamadas, productividad: P.productividad, calidad: P.calidad, nps: P.nps, desempeno: P.desempeno,
-    llamadasAgente: P.llamadasAgente, tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, detalle: P.detalle, custom,
+    llamadasAgente: P.llamadasAgente, tipificaciones: P.tipificaciones, recontactos: P.recontactos, adherencia: P.adherencia, vacaciones, detalle: P.detalle, custom,
     fuentes: A.fuentes, asesores: A.asesores, usuarios: (el) => A.usuarios(el, 'u'), metas: A.metas
 };
 const ANALISIS = new Set(['resumen', 'llamadas', 'productividad', 'calidad', 'nps', 'desempeno', 'llamadasAgente', 'tipificaciones', 'recontactos', 'adherencia', 'detalle', 'custom']);
@@ -288,6 +289,8 @@ const AYUDA = {
         mide: ['FRC real: % de llamadas cuyo número no vuelve a llamar en 7 días', 'Recontactos por motivo (qué temas hacen volver al cliente)', 'Recontactos por asesor', 'Comparación con el FRC de la encuesta'] },
     adherencia: { para: 'Comparar la hora real de conexión de cada asesor con su horario programado.',
         mide: ['% de días puntuales (con la tolerancia de Metas)', 'Entradas tarde y salidas antes, en días y minutos', 'Días programados sin conexión y días extra', 'Horas conectadas contra horas programadas y tiempo en cada estado'] },
+    vacaciones: { para: 'Ver el plan de vacaciones del año y entender por qué cada asesor sale en esa semana.',
+        mide: ['Calendario semana por semana de todo el equipo', 'Llamadas de la misma semana del año anterior y servicio proyectado con todo el equipo y con el plan', 'Por qué algunas semanas quedan sin vacaciones', 'Saldos de días al inicio y al cierre del año', 'El administrador carga el plan desde Excel y puede mover una semana viendo si cumple las reglas'] },
     custom: { para: 'Armar tus propias tablas y gráficas con cualquier base, como una tabla dinámica de Excel, y guardarlas como vistas.',
         mide: ['Elige los datos, qué va en filas y en columnas y qué valores calcular', 'Filtra por una o varias áreas, empresas y asesores; en el detalle por llamada, también por campaña, grupo de Neotel y entrantes o salientes', 'Cruza varias bases (productividad, calidad, NPS, llamadas, adherencia…) haciendo match por asesor, fecha, semana, mes o área, como un BUSCARV', 'Gráfica de barras o líneas y tarjetas de totales (modo dashboard)', 'Porcentajes: participación de cada fila sobre el total, o de cada columna dentro de la fila', 'Comparativo contra el periodo anterior: valor anterior y variación (en puntos para porcentajes, notas y NPS)', 'Guarda la vista con o sin periodo y compártela con los demás usuarios', 'Exporta la tabla a Excel'] },
     detalle: { para: 'Revisar una llamada o un cliente en particular con toda su información cruzada.',
@@ -459,7 +462,7 @@ async function mostrar() {
 //   editando en Administración, una ventana abierta o escribiendo), espera a que termine.
 // · Datos nuevos: cuando alguien sincroniza o cambia las metas, la página que se está viendo se vuelve a dibujar.
 // ---------------------------------------------------------------------
-const ARCHIVOS_APP = ['index.html', 'styles.css', 'app.js', 'core.js', 'paginas.js', 'admin.js', 'fuentes.js', 'custom.js'];
+const ARCHIVOS_APP = ['index.html', 'styles.css', 'app.js', 'core.js', 'paginas.js', 'admin.js', 'fuentes.js', 'custom.js', 'vacaciones.js'];
 const Version = {
     huella: null, nueva: false, ultima: 0, pospuesta: 0, cuenta: null,
     /** Huella de los archivos publicados (etiquetas del servidor; cambian solo si cambia el contenido). */
