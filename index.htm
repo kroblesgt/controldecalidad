@@ -5858,7 +5858,11 @@
                 if (conAlm && p?.c) { p.l = [conAlm.alm, conAlm.alm + 3600]; p.lt = Hor.rng(p.l); }
                 // Descanso por cambio o feriado
                 const desc = nov.find(x => x.c === 'DESC');
-                if (desc) { const fer = /feriado/i.test(desc.t || '') && !/cambio/i.test(desc.t || ''); p = { vigente: base?.vigente, c: null, ct: fer ? 'Feriado' : 'Descanso (cambio)' }; cambios.push(fer ? 'Feriado: descanso autorizado' : 'Descanso por cambio o feriado'); }
+                if (desc) {
+                    const fer = /feriado/i.test(desc.t || '') && !/cambio/i.test(desc.t || ''), ben = /beneficio|otorgado/i.test(desc.t || '');
+                    p = { vigente: base?.vigente, c: null, ct: fer ? 'Feriado' : ben ? 'Descanso otorgado' : 'Descanso (cambio)' };
+                    cambios.push(fer ? 'Feriado: descanso autorizado' : ben ? 'Descanso otorgado como beneficio' : 'Descanso por cambio o feriado');
+                }
                 // Ausencias de día completo (vacaciones, permisos…) y permisos parciales
                 const aus = nov.find(x => Hor.NOV_AUS.includes(x.c) && completo(x));
                 if (aus && p?.c) p = { vigente: base?.vigente, c: null, ct: etiqueta(aus), aus: true };
