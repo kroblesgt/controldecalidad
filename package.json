@@ -1,0 +1,7 @@
+{
+  "name": "controldecalidad",
+  "private": true,
+  "description": "Calidad, Métricas y Accesos ST. Solo la función api/accesos.js usa dependencias.",
+  "engines": { "node": ">=20" },
+  "dependencies": { "firebase-admin": "^12.7.0" }
+}

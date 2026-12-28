@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cambiar mi clave · Servicio Técnico</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<section class="entrar">
+    <div class="entrar-marca">
+        <div class="sello"><i class="fa-solid fa-lock"></i></div>
+        <h1>Cambiar mi clave</h1>
+        <p>Cambias tu clave una sola vez y te queda igual para entrar a la Intranet, Calidad, Métricas y Cobros.</p>
+        <ul class="entrar-apps"><li>Intranet</li><li>Calidad</li><li>Métricas</li><li>Cobros</li></ul>
+    </div>
+    <form id="f" class="entrar-tarjeta">
+        <h2>Tu clave nueva</h2>
+        <label>Correo<input id="correo" type="email" autocomplete="username" required></label>
+        <label>Clave actual<input id="actual" type="password" autocomplete="current-password" required></label>
+        <label>Clave nueva<input id="nueva" type="password" autocomplete="new-password" required minlength="8"></label>
+        <label>Repite la clave nueva<input id="nueva2" type="password" autocomplete="new-password" required minlength="8"></label>
+        <p class="nota">Mínimo 8 caracteres, con letras y números.</p>
+        <p id="msg" class="error" role="alert"></p>
+        <button class="btn primario ancho" id="b">Cambiar en todas las apps</button>
+    </form>
+</section>
+<script>
+const f = document.getElementById('f'), msg = document.getElementById('msg'), b = document.getElementById('b');
+f.onsubmit = async (e) => {
+    e.preventDefault(); msg.className = 'error'; msg.textContent = '';
+    const nueva = f.nueva.value;
+    if (nueva !== f.nueva2.value) return msg.textContent = 'Las dos claves nuevas no son iguales.';
+    if (nueva.length < 8 || !/[A-Za-z]/.test(nueva) || !/[0-9]/.test(nueva)) return msg.textContent = 'La clave nueva debe tener al menos 8 caracteres, con letras y números.';
+    if (nueva === f.actual.value) return msg.textContent = 'La clave nueva debe ser distinta a la actual.';
+    b.disabled = true; b.textContent = 'Cambiando…';
+    try {
+        const r = await fetch('/api/accesos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'miClave', correo: f.correo.value, actual: f.actual.value, nueva }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'No se pudo cambiar. Intenta de nuevo.');
+        f.reset(); msg.className = 'nota';
+        msg.innerHTML = `<b style="color:var(--ok)">Listo.</b> Tu clave nueva ya funciona en: ${j.hechas.join(', ')}.` + (j.errores?.length ? ` No se pudo en: ${j.errores.map(x => x.split(':')[0]).join(', ')}; avísale a tu líder.` : '');
+    } catch (err) { msg.textContent = err.message; }
+    b.disabled = false; b.textContent = 'Cambiar en todas las apps';
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+{
+  "functions": { "api/accesos.js": { "maxDuration": 60 } }
+}
