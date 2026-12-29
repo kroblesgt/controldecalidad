@@ -27,6 +27,8 @@ const DIM = {
     categoria: { lbl: 'Categoría', fn: r => r.mot >= 0 ? motivoDe(r.mot).split(' › ')[0] : 'Sin tipificar', txt: k => k },
     motivo: { lbl: 'Motivo', fn: r => motivoDe(r.mot), txt: k => k },
     cola: { lbl: 'Cola', fn: r => r.cola, txt: k => COLA_TXT[k] || `Cola ${k}` },
+    // Productividad no trae cola: se toma de Llamadas por agente la cola donde más entrantes atendió ese día
+    colaDia: { lbl: 'Cola atendida del día', fn: r => r.colaDia ?? -1, txt: k => Number(k) < 0 ? '(sin entrantes atendidas)' : COLA_TXT[k] || `Cola ${k}` },
     grupo: { lbl: 'Grupo de Neotel', fn: r => grupoDe(r.grp) || '(sin grupo)', txt: k => k },
     campana: { lbl: 'Campaña', fn: r => campanaDe(r.camp) || '(sin campaña)', txt: k => k },
     tipo: { lbl: 'Entrante o saliente', fn: r => r.dir === 1 ? 'Saliente' : 'Entrante', txt: k => k },
@@ -49,11 +51,14 @@ const FUENTES = [
         ['abandono', '% Abandono', fPct], ['asa', 'Espera promedio', fMS], ['convProm', 'Conversación promedio', fMS]] },
     { id: 'c20', corto: 'Servicio 20 s', lbl: 'Servicio a 20 s por cola', ds: 'c20', agg: Agg.c20, req: () => puede('metricas') && todasEmpresas(), dims: [...T, 'area'], medidas: [
         ['tot', 'Entrantes', fInt], ['at', 'Atendidas', fInt], ['ns', 'Atendidas en 20 s', fInt], ['servicio20', '% Servicio 20 s', fPct]] },
-    { id: 'prod', corto: 'Productividad', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
+    { id: 'prod', corto: 'Productividad', lbl: 'Productividad por asesor', ds: 'prod', agg: Agg.prod, req: () => puede('productividad') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'colaDia', 'empresa'], medidas: [
         ['llam', 'Llamadas entrantes', fInt], ['llamS', 'Llamadas salientes', fInt], ['lph', 'Llamadas por hora', v => fDec(v, 2)], ['tmo', 'TMO', fMS], ['login', 'Horas de login', fHM],
         ['loginDia', 'Login por día', fHM], ['pOcio', '% Ocio', fPct], ['pAdmin', '% Administrativo', fPct], ['pBano', '% Baño', fPct], ['pCoach', '% Coaching', fPct],
         ['convProm', 'Conversación promedio', fMS], ['holdProm', 'Hold promedio', fMS], ['acwProm', 'Postview promedio', fMS], ['perdE', 'Sonaron sin contestar', fInt], ['dias', 'Días con login', fInt],
-        ['noConS', 'Salientes no conectadas', fInt], ['pConv', '% Conversación', fPct], ['pAlm', '% Almuerzo', fPct], ['pDesc', '% Descanso', fPct], ['pRrss', '% Redes sociales', fPct], ['pCrm', '% CRM y marcado', fPct], ['ocio', 'Horas de ocio', fHM], ['admin', 'Horas administrativo', fHM]] },
+        ['noConS', 'Salientes no conectadas', fInt], ['pConv', '% Conversación', fPct], ['pAlm', '% Almuerzo', fPct], ['pDesc', '% Descanso', fPct], ['pRrss', '% Redes sociales', fPct], ['pCrm', '% CRM y marcado', fPct], ['ocio', 'Horas de ocio', fHM], ['admin', 'Horas administrativo', fHM],
+        ['bano', 'Tiempo de baño', fHM], ['banoDia', 'Baño por día', fHM], ['almuerzo', 'Tiempo de almuerzo', fHM], ['almDia', 'Almuerzo por día', fHM],
+        ['descanso', 'Tiempo de descanso', fHM], ['descDia', 'Descanso por día', fHM], ['coaching', 'Tiempo de coaching', fHM], ['coachDia', 'Coaching por día', fHM],
+        ['ocioDia', 'Ocio por día', fHM], ['adminDia', 'Administrativo por día', fHM], ['conv', 'Tiempo de conversación', fHM], ['rrss', 'Tiempo en redes sociales', fHM], ['crm', 'Tiempo en CRM y marcado', fHM]] },
     { id: 'notas', corto: 'Calidad', lbl: 'Notas de calidad (Sento)', ds: 'notas', agg: Agg.notas, req: () => puede('notas') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
         ['nota', 'Nota promedio', fNota], ['n', 'Llamadas evaluadas', fInt]] },
     { id: 'nps', corto: 'NPS', lbl: 'NPS y FRC por asesor', ds: 'nps', agg: Agg.nps, req: () => puede('nps') || puede('desempeno'), dims: [...T, 'asesor', 'area', 'empresa'], medidas: [
@@ -77,7 +82,7 @@ const FUENTES = [
 const GRAFICAS = [['bar', 'Barras'], ['barh', 'Barras horizontales'], ['line', 'Líneas'], ['none', 'Sin gráfica']];
 const LIMITES = [[0, 'Todos'], [10, 'Primeros 10'], [20, 'Primeros 20'], [50, 'Primeros 50']];
 // Filtros propios del reporte (vacío = todos): áreas, empresas, asesores y, en el detalle por llamada, tipo, campañas y grupos
-const FILTROS0 = () => ({ areas: [], emps: [], asesores: [], tipo: '', campanas: [], grupos: [], ocultos: false });
+const FILTROS0 = () => ({ areas: [], emps: [], asesores: [], tipo: '', campanas: [], grupos: [], colasDia: [], ocultos: false });
 const menorMejor = (k) => MENOR_MEJOR.has(String(k).split('.').pop());
 const nueva = () => ({ fuente: 'prod', filas: 'asesor', columnas: '', medidas: ['llam', 'lph', 'tmo'], grafica: 'bar', limite: 20, dashboard: true, comparar: true, porcentajes: true, ...FILTROS0() });
 
@@ -122,7 +127,7 @@ function multiSel(boton, { titulo, opciones, sel, buscar = false, alCambiar }) {
     };
 }
 // Indicadores donde un valor más bajo es mejor (para pintar la variación en verde o rojo)
-const MENOR_MEJOR = new Set(['tmo', 'abandono', 'aband', 'asa', 'pOcio', 'pAdmin', 'pBano', 'rec', 'recl', 'pRecl', 'tardes', 'minTarde', 'antes', 'minAntes', 'aus', 'perd', 'perdE', 'detr', 'de', 'noAt', 'holdProm', 'acwProm']);
+const MENOR_MEJOR = new Set(['tmo', 'abandono', 'aband', 'asa', 'pOcio', 'pAdmin', 'pBano', 'bano', 'banoDia', 'ocio', 'ocioDia', 'admin', 'adminDia', 'rec', 'recl', 'pRecl', 'tardes', 'minTarde', 'antes', 'minAntes', 'aus', 'perd', 'perdE', 'detr', 'de', 'noAt', 'holdProm', 'acwProm']);
 const esPuntos = (fmt) => fmt === fPct || fmt === fNota || fmt === fNps;
 /** Variación contra el periodo anterior: puntos en porcentajes, notas y NPS; % en cantidades y tiempos */
 const variacion = (k, fmt, v, a) => {
@@ -179,7 +184,8 @@ export async function custom(el, ctx) {
         CFG.medidas = CFG.medidas.filter(k => f.medidas.some(m => m[0] === k));
         for (const b of f.bases) if (!CFG.medidas.some(k => k.startsWith(b.id + '.'))) CFG.medidas.push(`${b.id}.${b.medidas[0][0]}`);
     };
-    const hayFiltros = () => CFG.areas.length || CFG.emps.length || CFG.asesores.length || CFG.tipo || CFG.campanas.length || CFG.grupos.length || CFG.ocultos;
+    const conProd = () => basesDe(F()).some(b => b.id === 'prod');
+    const hayFiltros = () => CFG.areas.length || CFG.emps.length || CFG.asesores.length || CFG.tipo || CFG.campanas.length || CFG.grupos.length || (conProd() && (CFG.colasDia || []).length) || CFG.ocultos;
     let ASES = new Map();   // asesores del periodo: código → { n: nombre, d: detalle }
     const opt = (lista, sel) => lista.map(([v, t]) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('');
     const pintarPanel = () => {
@@ -220,6 +226,7 @@ export async function custom(el, ctx) {
                     <button class="btn sm cf" id="cfAreas"></button>
                     ${usaEmp() && (empresasVisibles().length > 1 || CFG.ocultos) ? '<button class="btn sm cf" id="cfEmps"></button>' : ''}
                     ${usaAse() ? '<button class="btn sm cf" id="cfAses"></button>' : ''}
+                    ${conProd() ? '<button class="btn sm cf" id="cfColaDia" title="Cola donde el asesor atendió más entrantes ese día (de Llamadas por agente)"></button>' : ''}
                     ${conDet() ? `<select class="select sm" id="cfTipo">${opt([['', 'Entrantes y salientes'], ['ent', 'Solo entrantes'], ['sal', 'Solo salientes']], CFG.tipo)}</select>
                         ${listaCampanas().length ? '<button class="btn sm cf" id="cfCamp"></button>' : ''}${listaGrupos().length ? '<button class="btn sm cf" id="cfGrp"></button>' : ''}` : ''}
                     ${conOcultos() ? `<label class="check" title="Asesores marcados como ocultos en «Asesores» (team leaders, usuarios de prueba…)"><input type="checkbox" id="cfOcu" ${CFG.ocultos ? 'checked' : ''}> Incluir asesores ocultos</label>` : ''}
@@ -238,6 +245,7 @@ export async function custom(el, ctx) {
             b('#cfEmps', 'fa-building', 'Empresas', nombres(CFG.emps, nombreEmpresa, 'Todas'), CFG.emps.length > 0);
             b('#cfAses', 'fa-user', 'Asesores', nombres(CFG.asesores.map(x => x.n || x.a), x => x, 'Todos'), CFG.asesores.length > 0);
             b('#cfCamp', 'fa-bullhorn', 'Campañas', nombres(CFG.campanas, campanaDe, 'Todas'), CFG.campanas.length > 0);
+            b('#cfColaDia', 'fa-headset', 'Cola atendida', nombres(CFG.colasDia || [], k => DIM.colaDia.txt(k), 'Todas'), (CFG.colasDia || []).length > 0);
             b('#cfGrp', 'fa-users-rectangle', 'Grupos', nombres(CFG.grupos, grupoDe, 'Todos'), CFG.grupos.length > 0);
             const q = $('#cfQuitar', el); if (q) q.hidden = !hayFiltros();
         };
@@ -253,6 +261,8 @@ export async function custom(el, ctx) {
             alCambiar: v => { const n = new Map([...CFG.asesores.map(x => [x.a, x.n]), ...[...ASES].map(([a, o]) => [a, o.n])]); CFG.asesores = v.map(a => ({ a, n: n.get(a) || a })); cambioFiltro(); } });
         if ($('#cfCamp', el)) multiSel($('#cfCamp', el), { titulo: 'Campañas', opciones: () => listaCampanas(), sel: () => CFG.campanas, alCambiar: v => { CFG.campanas = v.map(Number); cambioFiltro(); } });
         if ($('#cfGrp', el)) multiSel($('#cfGrp', el), { titulo: 'Grupos de Neotel', buscar: true, opciones: () => listaGrupos(), sel: () => CFG.grupos, alCambiar: v => { CFG.grupos = v.map(Number); cambioFiltro(); } });
+        if ($('#cfColaDia', el)) multiSel($('#cfColaDia', el), { titulo: 'Cola atendida del día', opciones: () => [...Object.entries(COLA_TXT).map(([k, t]) => [Number(k), t]), [-1, '(sin entrantes atendidas)']],
+            sel: () => CFG.colasDia || [], alCambiar: v => { CFG.colasDia = v.map(Number); cambioFiltro(); } });
         if ($('#cfTipo', el)) $('#cfTipo', el).onchange = (e) => { CFG.tipo = e.target.value; cambioFiltro(true); };
         if ($('#cfOcu', el)) $('#cfOcu', el).onchange = (e) => { CFG.ocultos = e.target.checked; if (!CFG.ocultos) CFG.emps = CFG.emps.filter(x => x !== 'oculto'); cambio(); };
         $('#cfQuitar', el).onclick = () => { Object.assign(CFG, FILTROS0()); cambio(); };
@@ -339,6 +349,7 @@ export async function custom(el, ctx) {
         // El detalle por llamada es muy grande: con él se miran como máximo 31 días (también en el cruce)
         if (bases.some(b => b.id === 'det')) { const l = new Date(hasta + 'T12:00:00Z'); l.setUTCDate(l.getUTCDate() - 30); const li = l.toISOString().slice(0, 10); if (desde < li) desde = li; }
         const [a0, a1] = periodoAnterior(desde, hasta);
+        let SIN_COLA = false;
         const ases = new Set(CFG.asesores.map(x => x.a));
         // Filtros de cada base (las que no tienen empresa o asesor no se filtran por eso)
         const filtroDe = (b) => {
@@ -350,7 +361,15 @@ export async function custom(el, ctx) {
             const op = { area: CFG.areas.length === 1 ? CFG.areas[0] : '*', emp: b.dims.includes('empresa') && CFG.emps.length === 1 && CFG.emps[0] !== 'oculto' ? CFG.emps[0] : '*',
                 ocultos: CFG.ocultos && verTodo() && POR_ASESOR.has(b.ds), propias: true };
             const rs = await Datos.filas(b.ds, d0, d1, op), fil = filtroDe(b);
-            return rs.filter(r => { r._b = b.id; return fil(r); });
+            // Productividad: se le pone a cada asesor y día la cola que atendió (de Llamadas por agente) cuando se usa en filas, columnas o filtro
+            const colasDia = CFG.colasDia || [];
+            if (b.id === 'prod' && (CFG.filas === 'colaDia' || CFG.columnas === 'colaDia' || colasDia.length)) {
+                const ll = await Datos.filas('llam', d0, d1, { ...op, emp: '*' }).catch(() => []);
+                const m = new Map(ll.map(x => [`${x.a}|${x.fecha}`, x.colaP]));
+                SIN_COLA = SIN_COLA || (ll.length > 0 && ll.every(x => x.colaP === undefined));
+                rs.forEach(r => { const c = m.get(`${r.a}|${r.fecha}`); r.colaDia = c === undefined || c === null ? -1 : Number(c); });
+            }
+            return rs.filter(r => { r._b = b.id; return fil(r) && (b.id !== 'prod' || !colasDia.length || colasDia.includes(r.colaDia)); });
         };
         const [, cur, ant] = await Promise.all([cargarMotivos(), Promise.all(bases.map(b => leerBase(b, desde, hasta))), CFG.comparar ? Promise.all(bases.map(b => leerBase(b, a0, a1))) : []]);
         if (!ctx.vigente() || !$('#cRes', el)) return;
@@ -400,6 +419,7 @@ export async function custom(el, ctx) {
         const alto = horizG ? Math.max(280, Math.min(nG, 50) * (nSer > 1 && !dC ? 22 + 14 * Math.min(nSer, 4) : 34) + 80) : 380;
         if (CFG.grafica !== 'none') html += `<div class="card"><div class="card-h"><div><h3>${esc(titulo)}</h3><div class="sub">Del ${esc(fFecha(desde))} al ${esc(fFecha(hasta))}</div></div></div><div class="card-b"><div class="chart-box" style="height:${alto}px"><canvas id="cG"></canvas></div></div></div>`;
         html += `<div class="card"><div class="card-h"><div><h3>Tabla</h3><div class="sub">${esc(f.bases ? 'Cruce: ' + f.bases.map(b => b.corto).join(' + ') : f.lbl)} · ${fInt(rows.length)} registros</div></div></div><div class="card-b"><div id="cT"></div></div></div>`;
+        if (SIN_COLA) html = `<div class="alert warn" style="margin-bottom:12px"><i class="fas fa-circle-info"></i> La cola atendida se llena con la próxima sincronización completa de las bases (Ajustes › Fuentes › Sincronizar). Mientras tanto aparece como «sin entrantes atendidas».</div>` + html;
         res.innerHTML = html;
         // Gráfica
         let fuera = 0;
@@ -407,10 +427,17 @@ export async function custom(el, ctx) {
             const horiz = horizG, tipo = horiz ? 'bar' : CFG.grafica;
             let datasets, ejes = {};
             const esPct = (fmt) => fmt === fPct;
+            // Tiempos (h:mm o m:ss): el eje se lee igual que la tabla, no en segundos
+            const ejeTiempo = (fmt, max) => {
+                if (fmt !== fHM && fmt !== fMS) return {};
+                const pasos = fmt === fHM ? [300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400] : [15, 30, 60, 120, 300, 600, 1800];
+                const paso = pasos.find(x => (max || 0) / x <= 8) || pasos[pasos.length - 1];
+                return { ticks: { stepSize: paso, callback: v => fmt(v) } };
+            };
             if (dC) {
                 const series = colsVal.slice(0, 9);
                 const f0 = meds[0][2]; datasets = series.map((cv, i) => ({ label: dC.txt(cv), data: grupos.map(g => g.c[cv]), backgroundColor: SERIE[i % SERIE.length], borderColor: SERIE[i % SERIE.length], tension: .3, pointRadius: 2, fmtEtiqueta: f0 === fPct ? (v => Math.round(v * 100) + '%') : f0 === fMS ? fMS : f0 === fHM ? fHM : undefined }));
-                ejes[horiz ? 'x' : 'y'] = esPct(meds[0][2]) ? ejePct({ max: undefined }) : { beginAtZero: true };
+                ejes[horiz ? 'x' : 'y'] = esPct(meds[0][2]) ? ejePct({ max: undefined }) : { beginAtZero: true, ...ejeTiempo(meds[0][2], Math.max(0, ...grupos.flatMap(g => colsVal.slice(0, 9).map(cv => ok(g.c[cv]) ? g.c[cv] : 0)))) };
             } else {
                 // Solo se grafican valores del mismo tipo que el primero (todos %, todos cantidades o todos tiempos); el resto queda en la tabla
                 const fam = (fm) => fm === fPct ? 'pct' : (fm === fMS || fm === fHM) ? 'tiempo' : (fm === fNota || fm === fNps) ? 'puntos' : 'n';
@@ -430,7 +457,7 @@ export async function custom(el, ctx) {
                     datasets.push({ label: `${t} (periodo anterior)`, data: grupos.map(g => ok(g.ant?.[k]) ? (fmt === fMS || fmt === fHM ? Math.round(g.ant[k]) : g.ant[k]) : null), backgroundColor: '#cbd5e1', borderColor: '#94a3b8', borderDash: [5, 4], borderRadius: 4, tension: .3, pointRadius: 3,
                         [horiz ? 'xAxisID' : 'yAxisID']: horiz ? 'x' : 'y', fmtEtiqueta: (fmt === fInt && CFG.porcentajes && totalA[k]) ? (v => `${Math.round(v).toLocaleString('es-GT')} (${Math.round(v / totalA[k] * 100)}%)`) : datasets[0].fmtEtiqueta, order: 5 });
                 }
-                ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true };
+                ejes[horiz ? 'x' : 'y'] = pctPrin ? ejePct({ max: undefined }) : { beginAtZero: true, ...ejeTiempo(dos[0][2], Math.max(max0, ...(comp ? grupos.map(g => ok(g.ant?.[dos[0][0]]) ? g.ant[dos[0][0]] : 0) : []))) };
                 if (datasets.some(d => d.yAxisID === 'y2' || d.xAxisID === 'y2')) ejes.y2 = { position: horiz ? 'top' : 'right', axis: horiz ? 'x' : 'y', beginAtZero: true, grid: { drawOnChartArea: false }, ...(pctPrin ? ejePct({ max: undefined }) : {}) };
             }
             const fmtTip = (c) => { const fmt = dC ? meds[0][2] : (meds[c.datasetIndex] || meds[0])[2] || fInt; const v = horiz ? c.parsed.x : c.parsed.y; return `${c.dataset.label}: ${fmt(v)}`; };

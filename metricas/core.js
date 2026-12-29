@@ -366,6 +366,7 @@ export const Agg = {
             almDia: t.dAlm ? t.almuerzo / t.dAlm : null,
             descDia: t.dDesc ? t.descanso / t.dDesc : null,
             loginDia: t.dias ? t.login / t.dias : null,
+            banoDia: t.dias ? t.bano / t.dias : null, ocioDia: t.dias ? t.ocio / t.dias : null, adminDia: t.dias ? t.admin / t.dias : null, coachDia: t.dias ? t.coaching / t.dias : null,
             llamDia: t.dias ? t.llam / t.dias : null
         };
     },
