@@ -447,7 +447,7 @@ export const Datos = {
         return Object.entries(parts).map(([id, p]) => ({ id, ...p }))
             .filter(p => p.ds === ds && meses.has(p.mes) && areas.has(p.area) && (!p.emp || emps.has(p.emp)));
     },
-    async parte(p) {
+    async parte(p, sinMemoria = false) {
         const m = this.mem.get(p.id);
         if (m && m.h === p.h) return m.obj;
         let json = await Cache.get(p.id, p.h);
@@ -458,16 +458,32 @@ export const Datos = {
             Cache.set(p.id, p.h, json);
         }
         const obj = JSON.parse(json);
-        this.mem.set(p.id, { h: p.h, obj });
+        if (!sinMemoria) this.mem.set(p.id, { h: p.h, obj });
         return obj;
     },
     /** Filas del conjunto entre dos fechas, como objetos con fecha, área y empresa. */
     async filas(ds, desde, hasta, opts = {}) {
         const partes = this.partes(ds, desde, hasta, opts);
-        const objs = await Promise.all(partes.map(p => this.parte(p).catch(e => { console.warn('No se pudo leer', p.id, e); return null; })));
         const out = [];
-        partes.forEach((p, i) => {
-            const o = objs[i]; if (!o) return;
+        // Ligero (periodos largos del detalle por llamada): de a pocas partes, sin guardarlas en memoria; solo quedan las filas que pasan el filtro
+        if (opts.ligero) {
+            let hechas = 0;
+            for (let i = 0; i < partes.length; i += 4) {
+                const grupo = partes.slice(i, i + 4);
+                const objs = await Promise.all(grupo.map(p => this.parte(p, true).catch(e => { console.warn('No se pudo leer', p.id, e); return null; })));
+                grupo.forEach((p, j) => this.volcar(p, objs[j], desde, hasta, opts, out));
+                hechas += grupo.length; opts.progreso?.(hechas, partes.length);
+            }
+            return out;
+        }
+        const objs = await Promise.all(partes.map(p => this.parte(p).catch(e => { console.warn('No se pudo leer', p.id, e); return null; })));
+        partes.forEach((p, i) => this.volcar(p, objs[i], desde, hasta, opts, out));
+        return out;
+    },
+    /** Pasa las filas de una parte a objetos con fecha, área y empresa. */
+    volcar(p, o, desde, hasta, opts, out) {
+        {
+            if (!o) return;
             const cols = o.cols, porAsesor = cols[0] === 'a';
             for (const f of o.filas) {
                 const dia = porAsesor ? f[1] : f[0];
@@ -476,10 +492,11 @@ export const Datos = {
                 const r = { fecha, area: p.area, emp: p.emp || null };
                 cols.forEach((c, j) => { if (c !== 'dia') r[c] = f[j]; });
                 if (porAsesor || o.nombres) r.nombre = r.a ? (o.nombres?.[r.a] || r.a) : '';
+                // Filtro opcional al leer: con periodos largos (detalle por llamada de un año) solo se guardan las filas que sirven
+                if (opts.filtro && !opts.filtro(r)) continue;
                 out.push(r);
             }
-        });
-        return out;
+        }
     },
     /** Última fecha con datos (según el manifiesto). */
     ultimaFecha() {
@@ -625,6 +642,13 @@ export function tabla(cont, cols, o = {}) {
 // ---------------------------------------------------------------------
 let xlsxCargado = null;
 const cargarScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar ' + src)); document.head.appendChild(s); });
+let excelJsCargado = null;
+/** ExcelJS (tablas con formato e imágenes): se carga solo al exportar un reporte con gráfica. */
+export async function cargarExcelJs() {
+    excelJsCargado = excelJsCargado || cargarScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js').catch(e => { excelJsCargado = null; throw e; });
+    await excelJsCargado;
+    return window.ExcelJS;
+}
 export async function cargarXlsx() {
     xlsxCargado = xlsxCargado || cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js').catch(e => { xlsxCargado = null; throw e; });
     await xlsxCargado;
